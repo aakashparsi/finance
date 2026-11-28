@@ -173,4 +173,6 @@ button, input, select { font: inherit; color: inherit; }
 .signin-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px 22px; max-width: 380px; width: 100%; text-align: center; box-shadow: var(--shadow); }
 .signin-card h2 { margin: 0 0 8px; font-size: 26px; }
 #signin-button { display: flex; justify-content: center; min-height: 44px; margin-top: 18px; }
+/* Google's button is light-only; without this the browser paints a white box around it in dark mode. */
+#signin-button iframe { color-scheme: light; }
 .empty { text-align: center; padding: 30px 10px; color: var(--muted); }
