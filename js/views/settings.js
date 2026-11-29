@@ -1,5 +1,6 @@
 import { h } from '../dom.js';
 import * as calc from '../calc.js';
+import { buildCategory } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, busy, attempt, toast } from '../ui.js';
 
@@ -50,14 +51,17 @@ export async function viewSettings(el, alive) {
     });
   });
   const cName = h('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Gifts' });
+  const cType = h('select', null, opt('spend', 'Spending (counts against a budget)'), opt('income', 'Income (e.g. Salary, Dividends, Rewards)'));
   const cGroup = h('select', { value: 'Wants' }, groups.filter((g) => g.name !== 'Income').map((g) => opt(g.name, g.name)));
+  const groupField = field('Group', cGroup);
+  cType.addEventListener('change', () => { groupField.hidden = cType.value === 'income'; });
   const addCat = h('button', { class: 'btn', type: 'button', onclick: async () => {
-    if (!cName.value.trim()) { toast('Enter a name', { error: true }); return; }
-    const sort = Math.max(...boot.categories.filter((c) => c.kind === 'spend').map((c) => c.sort_order), 0) + 1;
-    const ok = await attempt(() => busy(addCat, () => app.api.call('upsertCategory', { name: cName.value, group: cGroup.value, kind: 'spend', sort_order: sort })));
+    const r = buildCategory({ name: cName.value, type: cType.value, group: cGroup.value }, boot.categories);
+    if (r.error) { toast(r.error, { error: true }); return; }
+    const ok = await attempt(() => busy(addCat, () => app.api.call('upsertCategory', r.params)));
     if (ok !== undefined) { toast('Category added'); app.render(); }
   } }, 'Add category');
-  cats.append(h('h2', { class: 'card-title' }, 'Add a category'), field('Name', cName), field('Group', cGroup), addCat);
+  cats.append(h('h2', { class: 'card-title' }, 'Add a category'), field('Name', cName), field('Type', cType, 'Income types are never counted as spending.'), groupField, addCat);
 
   const account = h('section', { class: 'card' }, h('h2', null, 'This device'),
     h('div', { class: 'kv' }, h('span', null, 'Signed in as'), h('span', { class: 'muted' }, app.auth.email || 'unknown')),

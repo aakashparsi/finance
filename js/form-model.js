@@ -81,3 +81,20 @@ export function buildInvestmentValues(month, currentByClass, typed) {
   }
   return { calls };
 }
+
+/**
+ * A new category from the Settings form. v: {name, type: 'spend'|'income', group}. categories: the existing list.
+ * Refuses a name that already exists (the server would silently overwrite that category).
+ */
+export function buildCategory(v, categories) {
+  const name = String(v.name || '').replace(/\s+/g, ' ').trim();
+  if (!name) return { error: 'Enter a name.' };
+  if (categories.some((c) => String(c.name).toLowerCase() === name.toLowerCase())) return { error: `"${name}" already exists.` };
+  if (v.type === 'income') {
+    const sort = Math.max(100, ...categories.filter((c) => c.kind === 'income').map((c) => c.sort_order)) + 1;
+    return { params: { name, group: 'Income', kind: 'income', sort_order: sort } };
+  }
+  if (!v.group) return { error: 'Choose a group.' };
+  const sort = Math.max(0, ...categories.filter((c) => c.kind === 'spend').map((c) => c.sort_order)) + 1;
+  return { params: { name, group: v.group, kind: 'spend', sort_order: sort } };
+}
