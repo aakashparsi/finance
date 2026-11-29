@@ -204,3 +204,40 @@ export function investmentRows(txns, values, settings, months) {
     };
   });
 }
+
+/** "2 hours ago", "3 days ago": for the backup card. */
+export function ago(iso, now = Date.now()) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return 'never';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 90) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 90) return `${m} minutes ago`;
+  const hrs = Math.round(m / 60);
+  if (hrs < 36) return `${hrs} hours ago`;
+  return `${Math.round(hrs / 24)} days ago`;
+}
+
+/** Turns the server's backup status into one headline, a level (ok / warn / bad) and detail lines. */
+export function backupHealth(st) {
+  if (!st || !st.has_run) {
+    return { level: 'bad', headline: 'No backup has run yet', lines: ['Run installBackupTrigger and backupNow in the Apps Script editor, or tap "Back up now".'] };
+  }
+  const now = st.now ? Date.parse(st.now) : Date.now();
+  const lines = [];
+  const d = st.drive || {};
+  lines.push(d.last_ok_at ? `Google Drive: ${ago(d.last_ok_at, now)}${d.folder ? ` (folder ${d.folder})` : ''}` : 'Google Drive: no good backup yet');
+  const g = st.github || {};
+  lines.push(g.configured ? (g.last_ok_at ? `GitHub: checked ${ago(g.last_ok_at, now)}` : 'GitHub: no good backup yet') : 'GitHub: not set up yet');
+  if (!st.trigger_installed) lines.push('The backup schedule is not installed (run installBackupTrigger in the editor).');
+  if (st.ok === false && st.error) lines.push(`Last attempt failed: ${st.error}`);
+  let level = 'ok', headline = 'Backups are up to date';
+  if (st.stale || st.ok === false || !st.trigger_installed) {
+    level = st.stale ? 'bad' : 'warn';
+    headline = st.stale ? 'Backup is overdue' : 'Backup needs attention';
+  } else if (!g.configured) {
+    level = 'warn';
+    headline = 'Only one backup copy (Drive); GitHub copy not set up';
+  }
+  return { level, headline, lines };
+}

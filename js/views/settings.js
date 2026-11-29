@@ -64,5 +64,19 @@ export async function viewSettings(el, alive) {
     h('button', { class: 'btn danger', type: 'button', onclick: () => { app.auth.signOut(); location.reload(); } }, 'Sign out'));
   if (app.auth.dev) account.append(h('p', { class: 'muted small' }, 'Local test mode: data lives in memory and resets when the dev server restarts.'));
 
+  const backup = h('section', { class: 'card' }, h('h2', null, 'Backups'));
+  const showBackup = (st) => {
+    const hl = calc.backupHealth(st);
+    backup.replaceChildren(h('h2', null, 'Backups'),
+      h('div', { class: 'kv' }, h('span', null, hl.headline), h('span', { class: `pill ${hl.level === 'ok' ? 'good' : hl.level === 'warn' ? 'mid' : 'over'}` }, hl.level === 'ok' ? 'OK' : hl.level === 'warn' ? 'Check' : 'Act')),
+      ...hl.lines.map((l) => h('p', { class: 'muted small' }, l)),
+      h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+        const next = await attempt(() => busy(e.currentTarget, () => app.api.call('backupNow'), 'Backing up…'));
+        if (next !== undefined) { showBackup(next); toast(next.ok ? 'Backup saved' : 'Backup finished with a problem', { error: !next.ok }); }
+      } }, 'Back up now'));
+  };
+  // The card is optional: an older server without backups just leaves it out.
+  app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
+
   holder.replaceChildren(accounts, cats, account);
 }
