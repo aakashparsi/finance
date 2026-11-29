@@ -1,5 +1,6 @@
 import { h } from '../dom.js';
 import * as calc from '../calc.js';
+import * as kpi from '../kpi.js';
 import { buildInvestmentValues } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, openSheet, busy, attempt, toast } from '../ui.js';
@@ -17,14 +18,21 @@ export async function viewInvest(el, alive) {
   for (let m = start; m <= last && months.length < 24; m = calc.shiftMonth(m, 1)) months.push(m);
   const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months);
   const latest = [...rows].reverse().find((r) => r.hasValues) || rows[rows.length - 1];
+  const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
+  const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, k.asOf) : null;
+  let advance = [];
+  try { advance = kpi.advanceBalances((await app.api.call('getSummary', { budget_month: last })).accounts); } catch (e) { /* optional */ }
+  if (!alive()) return;
 
   const out = [];
-  out.push(h('section', { class: 'card hero' },
+  if (k) out.push(performanceHero(k));
+  else out.push(h('section', { class: 'card hero' },
     h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(latest.month)}`),
     h('div', { class: 'hero-value num' }, latest.valueTotal === null ? '–' : calc.inr(latest.valueTotal)),
     latest.gain === null ? h('span', { class: 'chip chip-info' }, 'Enter month-end values to see gain')
       : h('span', { class: `chip ${latest.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${latest.gain >= 0 ? '+' : ''}${calc.pct(latest.gain)} on ${calc.inr(latest.cumulativeInvested)} invested`),
     h('p', { class: 'muted small' }, 'Invested comes from your entries. Values are what you type at month end.')));
+  if (k) out.push(...performanceCards(k, budget, advance, calc.monthLabel(k.asOf)));
   out.push(h('button', { class: 'btn primary', type: 'button', onclick: () => openValues(boot, rows) }, 'Update month-end values'));
 
   [...rows].reverse().forEach((r) => {
@@ -70,4 +78,70 @@ function openValues(boot, rows) {
     } }, 'Save');
     body.append(field('Month', monthSel), h('p', { class: 'muted small' }, 'Type the value, or a sum such as 301710+196177. Leave a box empty to keep the previous value.'), grid, save);
   });
+}
+
+
+// ----------------------------------------------------------------------------- performance (see kpi.js for the definitions)
+const rs = (n) => calc.inr(n === null ? null : Math.round(n));                       // whole rupees: paise are noise here
+const signed = (n) => calc.inr(n === null ? null : Math.round(n), { sign: true });
+const signedPct = (x, d = 1) => (x === null ? '–' : `${x > 0 ? '+' : ''}${calc.pct(x, d).replace('-', '−')}`);
+const tone = (n) => (n === null || Math.abs(n) < 0.005 ? '' : n > 0 ? 'in' : 'out');
+const fyLabel = (fyStart) => `FY${fyStart.slice(2, 4)}-${String(Number(fyStart.slice(0, 4)) + 1).slice(2)}`;
+
+function performanceHero(k) {
+  const t = k.total;
+  return h('section', { class: 'card hero' },
+    h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(k.asOf)}`),
+    h('div', { class: 'hero-value num' }, rs(t.value)),
+    h('span', { class: `chip ${t.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${signedPct(t.gainPct)} on ${rs(t.invested)} invested`),
+    h('p', { class: 'muted small' }, 'Invested comes from your dated entries, net of money taken out. Values are what you type at month end.'));
+}
+
+function performanceCards(k, budget, advance, asOfLabel) {
+  const t = k.total, cards = [];
+  const line = (label, value, cls = '', hint) => h('div', { class: 'kv' }, h('span', null, label, hint ? h('span', { class: 'muted small' }, ` ${hint}`) : null), h('span', { class: `num ${cls}` }, value));
+
+  cards.push(h('section', { class: 'card' }, h('h2', null, 'Performance'),
+    line('Invested', rs(t.invested)),
+    line('Current value', rs(t.value)),
+    line('Total gain', `${signed(t.gain)} (${signedPct(t.gainPct)})`, tone(t.gain)),
+    line('Return per year', signedPct(t.xirr), tone(t.xirr), '(XIRR since you started)'),
+    line(`This year · ${fyLabel(k.fyStart)}`, `${signed(t.fy.earned)} (${signedPct(t.fy.pct)})`, tone(t.fy.earned)),
+    budget ? line('Budget used', `${Math.round(budget.pct * 100)}%`, '', `(${rs(budget.invested)} of ${rs(budget.budgeted)} this year)`) : null,
+    h('p', { class: 'muted small' }, `As of ${asOfLabel}, the latest month you typed values for. Money put in after that is counted once you type the next values.`),
+    k.notValued.length ? h('p', { class: 'chip chip-review' }, `No value typed yet for ${k.notValued.join(', ')}`) : null));
+
+  const rdNote = (c) => {
+    if (c.cls !== 'RD' || !advance.length) return null;
+    const adv = advance.reduce((s, a) => s + a.balance, 0);
+    return h('div', { class: 'kpi-sub' }, `Advance set aside (${advance.map((a) => a.name).join(', ')}): ${rs(adv)}. RD/FD including it: ${rs(c.value + adv)}. The advance counts as invested when each instalment is paid.`);
+  };
+  const classRow = (c) => {
+    const closed = c.realised !== null;
+    const bits = closed
+      ? [`Sold · gain made ${signed(c.realised)}`, c.xirr === null ? null : `${signedPct(c.xirr)} a year`]
+      : [`Invested ${rs(c.invested)}`, `Gain ${signed(c.gain)} (${signedPct(c.gainPct)})`, `${signedPct(c.xirr)} a year`,
+        `This year ${signed(c.fy.earned)} (${signedPct(c.fy.pct)})`, c.share === null ? null : `${Math.round(c.share * 100)}% of portfolio`];
+    return h('div', { class: 'kpi-row' },
+      h('div', { class: 'inv-top' }, h('span', null, c.cls), h('span', { class: 'num' }, closed ? '–' : rs(c.value))),
+      h('div', { class: 'kpi-sub' }, bits.filter(Boolean).join(' · ')),
+      c.carried && c.value > 0 ? h('div', { class: 'kpi-sub' }, `Value is from ${calc.monthLabel(c.valueMonth)} (not typed since)`) : null,
+      rdNote(c));
+  };
+  cards.push(h('section', { class: 'card' }, h('h2', null, 'By investment'),
+    ...[...k.classes].sort((a, b) => b.value - a.value).map(classRow)));
+
+  const years = k.byFy.filter((f) => f.ok);
+  if (years.length) {
+    const max = Math.max(...years.map((f) => Math.abs(f.earned)), 1);
+    const skipped = k.byFy.filter((f) => !f.ok && f.reason !== 'no values typed');
+    cards.push(h('section', { class: 'card' }, h('h2', null, 'Earnings by financial year'),
+      ...years.map((f) => h('div', { class: 'kpi-row' },
+        h('div', { class: 'inv-top' }, h('span', null, f.current ? `${f.fy} so far` : f.fy), h('span', { class: `num ${tone(f.earned)}` }, `${signed(f.earned)} (${signedPct(f.pct)})`)),
+        h('div', { class: 'bar-track', role: 'img', 'aria-label': `${f.fy} earned ${signed(f.earned)}` },
+          h('div', { class: `bar ${f.earned >= 0 ? 'bar-in' : 'bar-out'}`, style: `width:${Math.max(2, Math.round(Math.abs(f.earned) / max * 100))}%` })),
+        h('div', { class: 'kpi-sub' }, `Started with ${rs(f.open)}, put in ${rs(f.added)}, ended with ${rs(f.close)}`))),
+      skipped.length ? h('p', { class: 'muted small' }, `${skipped.map((f) => f.fy).join(', ')}: not shown (${skipped[0].reason}).`) : null));
+  }
+  return cards;
 }
