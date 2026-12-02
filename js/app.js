@@ -1,6 +1,7 @@
 import { h, $, clear } from './dom.js';
 import { createAuth } from './auth.js';
 import { createApi } from './api.js';
+import { createProgress } from './progress.js';
 import { S, app } from './state.js';
 import { errorCard } from './ui.js';
 import { viewSummary } from './views/summary.js';
@@ -52,6 +53,14 @@ async function start() {
   }
   const auth = createAuth({ clientId: cfg.GOOGLE_CLIENT_ID, dev: !!cfg.DEV_MODE });
   const api = createApi({ url: cfg.API_URL, getToken: () => auth.getToken(), onUnauthorized: () => auth.requestSignIn() });
+  // One thin bar on top whenever any request is in flight; it appears after a short delay so quick requests do not flicker.
+  const bar = $('#progress');
+  let barTimer;
+  const progress = createProgress((active) => {
+    clearTimeout(barTimer);
+    if (active) barTimer = setTimeout(() => bar.classList.add('on'), 120); else bar.classList.remove('on');
+  });
+  api.call = progress.track(api.call);
   Object.assign(app, { api, auth, render, go: (route) => {
     if (location.hash === '#/' + route) { render(); S.keepFilters = false; } else location.hash = '#/' + route;
   } });

@@ -21,7 +21,8 @@ export async function viewInvest(el, alive) {
   const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
   const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, k.asOf) : null;
   let advance = [];
-  try { advance = kpi.advanceBalances((await app.api.call('getSummary', { budget_month: last })).accounts); } catch (e) { /* optional */ }
+  // the advance is read for the same month as the values (the KPI as-of month), so RD and the advance are never from different dates
+  try { if (k) advance = kpi.advanceBalances((await app.api.call('getSummary', { budget_month: k.asOf })).accounts); } catch (e) { /* optional */ }
   if (!alive()) return;
 
   const out = [];
@@ -97,7 +98,7 @@ function performanceHero(k) {
     h('p', { class: 'muted small' }, 'Invested comes from your dated entries, net of money taken out. Values are what you type at month end.'));
 }
 
-function performanceCards(k, budget, advance, asOfLabel) {
+function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 'October 2026'
   const t = k.total, cards = [];
   const line = (label, value, cls = '', hint) => h('div', { class: 'kv' }, h('span', null, label, hint ? h('span', { class: 'muted small' }, ` ${hint}`) : null), h('span', { class: `num ${cls}` }, value));
 
@@ -114,7 +115,7 @@ function performanceCards(k, budget, advance, asOfLabel) {
   const rdNote = (c) => {
     if (c.cls !== 'RD' || !advance.length) return null;
     const adv = advance.reduce((s, a) => s + a.balance, 0);
-    return h('div', { class: 'kpi-sub' }, `Advance set aside (${advance.map((a) => a.name).join(', ')}): ${rs(adv)}. RD/FD including it: ${rs(c.value + adv)}. The advance counts as invested when each instalment is paid.`);
+    return h('div', { class: 'kpi-sub' }, `Advance set aside (${advance.map((a) => a.name).join(', ')}): ${rs(adv)}. RD/FD including it: ${rs(c.value + adv)} (both as of ${asOfLabel}). The advance counts as invested when each instalment is paid.`);
   };
   const classRow = (c) => {
     const closed = c.realised !== null;

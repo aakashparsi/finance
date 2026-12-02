@@ -1,4 +1,5 @@
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import { buildEdit } from '../form-model.js';
 import { S, app } from '../state.js';
@@ -55,7 +56,7 @@ export async function viewEntries(el, alive) {
     if (item.kind === 'transfer') {
       return h('button', { class: 'entry', type: 'button', onclick: () => openTransfer(item) },
         h('div', { class: 'l' }, h('div', { class: 't' }, item.description || 'Transfer'),
-          h('div', { class: 's' }, `${calc.dateLabel(item.date)} · ${item.from} → ${item.to}`)),
+          h('div', { class: 's' }, `${calc.dateLabel(item.date)} · ${item.from}`, h('span', { class: 'inline-arrow' }, icon('arrow-right', 13)), item.to)),
         h('div', { class: 'r' }, h('span', { class: 'num' }, calc.inr(item.amount)), h('small', null, 'transfer')));
     }
     const t = item.row;

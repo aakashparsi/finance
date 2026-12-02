@@ -85,6 +85,16 @@ export function valueAtOrBefore(series, cls, month) {
   return found;
 }
 
+/** The newest month (at or before `month`) for which any current class has a typed value: the "as of" of a total. */
+export function latestValueMonth(series, month) {
+  let latest = null;
+  [...KPI_CLASSES, LEGACY_STOCKS].forEach((cls) => {
+    const v = valueAtOrBefore(series, cls, month);
+    if (v && (!latest || v.month > latest)) latest = v.month;
+  });
+  return latest;
+}
+
 /** Total value at a month, summing the classes once: the old combined Stocks class only counts when no IND/US value exists yet. */
 export function totalValueAt(series, month) {
   let total = 0, any = false;

@@ -1,8 +1,9 @@
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import { buildCategory } from '../form-model.js';
 import { S, app } from '../state.js';
-import { loading, opt, field, busy, attempt, toast } from '../ui.js';
+import { loading, opt, field, busy, busyToggle, attempt, toast } from '../ui.js';
 
 const KINDS = ['bank', 'card', 'wallet', 'prepaid', 'person', 'other'];
 
@@ -16,7 +17,7 @@ export async function viewSettings(el, alive) {
   const accounts = h('section', { class: 'card' }, h('h2', null, 'Accounts'));
   boot.accounts.forEach((a) => {
     const active = h('input', { type: 'checkbox', checked: a.active, 'aria-label': `${a.name} is active`, onchange: async (e) => {
-      const ok = await attempt(() => app.api.call('upsertAccount', { ...a, active: e.target.checked }));
+      const ok = await attempt(() => busyToggle(e.target, () => app.api.call('upsertAccount', { ...a, active: e.target.checked })));
       if (ok === undefined) e.target.checked = !e.target.checked; else { a.active = e.target.checked; toast(`${a.name} ${a.active ? 'is active' : 'is hidden from new entries'}`); }
     } });
     accounts.append(h('div', { class: 'kv' }, h('span', null, a.name, h('span', { class: 'muted small' }, ` · ${a.kind} · opening ${calc.inr(a.opening_balance)}`)), active));
@@ -44,7 +45,7 @@ export async function viewSettings(el, alive) {
     cats.append(h('div', { class: 'group-head' }, h('span', null, g.name)));
     g.items.forEach((c) => {
       const active = h('input', { type: 'checkbox', checked: c.active, 'aria-label': `${c.name} is active`, onchange: async (e) => {
-        const ok = await attempt(() => app.api.call('upsertCategory', { ...c, active: e.target.checked }));
+        const ok = await attempt(() => busyToggle(e.target, () => app.api.call('upsertCategory', { ...c, active: e.target.checked })));
         if (ok === undefined) e.target.checked = !e.target.checked; else c.active = e.target.checked;
       } });
       cats.append(h('div', { class: 'kv' }, h('span', null, c.name, h('span', { class: 'muted small' }, c.kind === 'income' ? ' · income' : '')), active));
@@ -72,7 +73,7 @@ export async function viewSettings(el, alive) {
   const showBackup = (st) => {
     const hl = calc.backupHealth(st);
     backup.replaceChildren(h('h2', null, 'Backups'),
-      h('div', { class: 'kv' }, h('span', null, hl.headline), h('span', { class: `pill ${hl.level === 'ok' ? 'good' : hl.level === 'warn' ? 'mid' : 'over'}` }, hl.level === 'ok' ? 'OK' : hl.level === 'warn' ? 'Check' : 'Act')),
+      h('div', { class: 'kv' }, h('span', null, hl.headline), h('span', { class: `pill center ${hl.level === 'ok' ? 'good' : hl.level === 'warn' ? 'mid' : 'over'}` }, hl.level === 'ok' ? 'OK' : hl.level === 'warn' ? 'Check' : 'Act')),
       ...hl.lines.map((l) => h('p', { class: 'muted small' }, l)),
       h('button', { class: 'btn', type: 'button', onclick: async (e) => {
         const next = await attempt(() => busy(e.currentTarget, () => app.api.call('backupNow'), 'Backing up…'));
@@ -82,5 +83,18 @@ export async function viewSettings(el, alive) {
   // The card is optional: an older server without backups just leaves it out.
   app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
 
-  holder.replaceChildren(accounts, cats, account);
+  holder.replaceChildren(appearance(), accounts, cats, account);
+}
+
+
+const THEMES = [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System', 'auto']];
+
+/** Light / Dark / System. The choice is kept on this device only (js/theme-boot.js applies it before the page paints). */
+function appearance() {
+  const theme = window.FinanceTheme;
+  const buttons = THEMES.map(([mode, label, ic]) => h('button', { type: 'button', 'aria-pressed': 'false', dataset: { mode }, onclick: () => { theme.set(mode); mark(); } }, icon(ic, 18), label));
+  const mark = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === theme.get())));
+  mark();
+  return h('section', { class: 'card' }, h('h2', null, 'Appearance'), h('div', { class: 'seg themes', role: 'group', 'aria-label': 'Theme' }, buttons),
+    h('p', { class: 'muted small' }, 'System follows your phone. The choice is saved on this device only.'));
 }

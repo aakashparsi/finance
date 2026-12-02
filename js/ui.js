@@ -1,5 +1,6 @@
 // Shared UI pieces: toast, bottom sheet, form fields, option lists, month navigation.
 import { h, $, clear } from './dom.js';
+import { icon } from './icons.js';
 import * as calc from './calc.js';
 import { friendlyError } from './api.js';
 import { S, app } from './state.js';
@@ -31,15 +32,33 @@ export async function attempt(fn) {
   }
 }
 
+/** Disable a button, show a spinner and a label while fn runs, then put the button back exactly as it was. */
 export async function busy(btn, fn, label = 'Saving…') {
-  const old = btn.textContent;
+  const saved = [...btn.childNodes];
   btn.disabled = true;
-  btn.textContent = label;
+  btn.classList.add('is-busy');
+  btn.setAttribute('aria-busy', 'true');
+  btn.replaceChildren(h('span', { class: 'spinner', 'aria-hidden': 'true' }), label);
   try {
     return await fn();
   } finally {
     btn.disabled = false;
-    btn.textContent = old;
+    btn.classList.remove('is-busy');
+    btn.removeAttribute('aria-busy');
+    btn.replaceChildren(...saved);
+  }
+}
+
+/** Same idea for a checkbox: it is locked and shows a small spinner beside it while the change is saved. */
+export async function busyToggle(input, fn) {
+  const spin = h('span', { class: 'spinner', role: 'status', 'aria-label': 'Saving' });
+  input.disabled = true;
+  input.before(spin);
+  try {
+    return await fn();
+  } finally {
+    input.disabled = false;
+    spin.remove();
   }
 }
 
@@ -87,9 +106,9 @@ export function monthNav(onChange) {
   const sel = h('select', { 'aria-label': 'Month', value: S.month, onchange: (e) => { S.month = e.target.value; onChange(); } },
     months.map((m) => opt(m, calc.monthLabel(m))));
   return h('div', { class: 'monthnav' },
-    h('button', { type: 'button', 'aria-label': 'Previous month', onclick: step(-1) }, '‹'),
+    h('button', { type: 'button', 'aria-label': 'Previous month', disabled: !months.includes(calc.shiftMonth(S.month, -1)), onclick: step(-1) }, icon('chevron-left', 22)),
     sel,
-    h('button', { type: 'button', 'aria-label': 'Next month', onclick: step(1) }, '›'));
+    h('button', { type: 'button', 'aria-label': 'Next month', disabled: !months.includes(calc.shiftMonth(S.month, 1)), onclick: step(1) }, icon('chevron-right', 22)));
 }
 
 export function openSheet(title, build) {
@@ -114,8 +133,9 @@ export function errorCard(e, retry) {
     retry ? h('button', { class: 'btn', type: 'button', onclick: retry }, 'Try again') : null);
 }
 
-export function loading() {
-  return h('p', { class: 'muted', role: 'status' }, 'Loading…');
+/** Skeleton cards while a page loads (the shimmer stops for people who asked for reduced motion). */
+export function loading(cards = 3) {
+  return h('div', { class: 'skel', role: 'status' }, h('span', { class: 'sr-only' }, 'Loading…'), Array.from({ length: cards }, () => h('div')));
 }
 
 export function openEntriesFor(filters) {

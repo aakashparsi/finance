@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Finance</title>
-  <meta name="theme-color" content="#f1c040" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f1c040">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -18,9 +17,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
+  <script src="js/theme-boot.js"></script>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
+  <div id="progress" class="topprogress" aria-hidden="true"></div>
   <div id="app" hidden>
     <header class="topbar">
       <h1 id="title">Summary</h1>

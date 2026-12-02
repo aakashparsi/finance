@@ -7,6 +7,7 @@ export const S = {
   filters: { filter: 'all', category: '', account: '', search: '' },
   form: null,                       // the Add form, kept while you switch tabs
   lastAccount: '',
+  open: {},                         // which folded Summary sections are open: kept while you change months
   renderId: 0
 };
 

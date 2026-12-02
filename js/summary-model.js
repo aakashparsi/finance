@@ -1,0 +1,65 @@
+// What the Summary headline says, computed from the getSummary reply. Pure and unit-tested; the view only formats and draws.
+import * as kpi from './kpi.js';
+
+const EPS = 0.005;
+const PACE_TOLERANCE = 0.10;       // spending may run this far ahead of the calendar before it is called "ahead of pace"
+const pad = (n) => String(n).padStart(2, '0');
+
+/** 'past' | 'current' | 'future' for a budget month, against the local calendar. */
+export function monthState(month, now = new Date()) {
+  const cur = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  return month < cur ? 'past' : month > cur ? 'future' : 'current';
+}
+
+export const daysInMonth = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+
+/**
+ * Budget health. level: nobudget | over | upcoming | under (a finished month within budget) | ahead | ontrack.
+ * "Ahead of pace" compares the share of the budget used with the share of the month gone; the budget includes investments and
+ * fixed bills paid early in the month, so this is a rough signal, not an alarm.
+ */
+export function health(s, now = new Date()) {
+  const budget = s.totals.budget, spent = s.totals.spend;
+  const left = Math.round((budget - spent) * 100) / 100;
+  const usedPct = budget > EPS ? spent / budget : null;
+  const state = monthState(s.budget_month, now);
+  const base = { budget, spent, left, usedPct, state, elapsedPct: null };
+  if (!(budget > EPS)) return { ...base, level: 'nobudget' };
+  if (spent > budget + EPS) return { ...base, level: 'over', over: Math.round((spent - budget) * 100) / 100 };
+  if (state === 'future') return { ...base, level: 'upcoming' };
+  if (state === 'past') return { ...base, level: 'under' };
+  const elapsedPct = Math.min(1, now.getDate() / daysInMonth(s.budget_month));
+  return { ...base, elapsedPct, level: usedPct > elapsedPct + PACE_TOLERANCE ? 'ahead' : 'ontrack' };
+}
+
+/** Where the month's money went: spend per budget group, and the biggest categories outside the investment group. */
+export function spendingBreakdown(s, investmentGroup = 'Investment') {
+  const byGroup = new Map();
+  s.groups.forEach((g) => byGroup.set(g.group, 0));
+  s.categories.forEach((c) => { if (c.spend > EPS) byGroup.set(c.group, (byGroup.get(c.group) || 0) + c.spend); });
+  const total = [...byGroup.values()].reduce((t, v) => t + v, 0);
+  const groups = [...byGroup.entries()].filter(([, v]) => v > EPS).map(([group, spent]) => ({ group, spent, pct: total > 0 ? spent / total : 0 }));
+  const top = s.categories.filter((c) => c.group !== investmentGroup && c.spend > EPS)
+    .sort((a, b) => b.spend - a.spend).slice(0, 5).map((c) => ({ category: c.category, group: c.group, spent: c.spend }));
+  const biggest = top.length ? top[0].spent : 0;
+  return { total, groups, top: top.map((t) => ({ ...t, share: biggest > 0 ? t.spent / biggest : 0 })) };
+}
+
+/** Accounts plus investments. Investments are the latest typed values at or before the month (null when none exist yet). */
+export function netWorth(s, investmentValues, month) {
+  const series = kpi.valueSeries(investmentValues || []);
+  const investments = kpi.totalValueAt(series, month);
+  const accounts = s.accounts_total.closing;
+  return { accounts, investments, investmentsAsOf: investments === null ? null : kpi.latestValueMonth(series, month), total: accounts + (investments || 0) };
+}
+
+/** Accounts that did nothing this month and hold nothing are "settled": the view folds them away. */
+export function splitAccounts(s) {
+  const settled = (a) => Math.abs(a.closing) < EPS && Math.abs(a.opening) < EPS && Math.abs(a.debited) < EPS && Math.abs(a.credited) < EPS;
+  return { active: s.accounts.filter((a) => !settled(a)), settled: s.accounts.filter(settled) };
+}
+
+/** How many categories are over budget (for the collapsed Budget header). */
+export function overBudgetCount(s) {
+  return s.categories.filter((c) => c.balance < -EPS).length;
+}
