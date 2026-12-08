@@ -4,6 +4,7 @@ import * as calc from '../calc.js';
 import { buildCategory } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, busy, busyToggle, attempt, toast } from '../ui.js';
+import * as speed from '../speed.js';
 
 const KINDS = ['bank', 'card', 'wallet', 'prepaid', 'person', 'other'];
 
@@ -83,7 +84,7 @@ export async function viewSettings(el, alive) {
   // The card is optional: an older server without backups just leaves it out.
   app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
 
-  holder.replaceChildren(appearance(), accounts, cats, account);
+  holder.replaceChildren(appearance(), speedCard(), accounts, cats, account);
 }
 
 
@@ -97,4 +98,54 @@ function appearance() {
   mark();
   return h('section', { class: 'card' }, h('h2', null, 'Appearance'), h('div', { class: 'seg themes', role: 'group', 'aria-label': 'Theme' }, buttons),
     h('p', { class: 'muted small' }, 'System follows your phone. The choice is saved on this device only.'));
+}
+
+
+/**
+ * Speed check (open item 11). Runs the read-only calls twice and shows, for each, the browser's total time, the time spent inside
+ * the script, the part of that spent reading the Sheet, and the rest (Apps Script start-up, redirect, network). Also lists the last
+ * calls made while the app was used normally. Writes nothing.
+ */
+function speedCard() {
+  const results = h('div', { class: 'speed-results' });
+  const recentBox = h('div', { class: 'speed-recent' });
+  const table = (rows) => h('table', { class: 'speed' },
+    h('thead', null, h('tr', null, ['What', 'Total', 'Script', 'Sheet', 'KB'].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
+    h('tbody', null, rows.map((r) => h('tr', null, h('td', null, r.label), h('td', { class: 'num' }, String(r.total)), h('td', { class: 'num' }, r.server === null ? '?' : String(r.server)),
+      h('td', { class: 'num' }, r.sheet === null ? '?' : String(r.sheet)), h('td', { class: 'num' }, r.kb === null ? '?' : String(r.kb))))));
+  const showRecent = () => {
+    const rows = app.api.recent().slice(-12).reverse().map((r) => speed.describe(r));
+    recentBox.replaceChildren(h('h3', null, 'Last calls while you used the app'), rows.length ? table(rows) : h('p', { class: 'muted small' }, 'Nothing yet.'));
+  };
+  const run = async (e) => {
+    const passes = [];
+    const calls = speed.checkCalls(S.month);
+    const btn = e.currentTarget;
+    await busy(btn, async () => {
+      for (let pass = 0; pass < 2; pass++) {
+        const rows = [];
+        for (const c of calls) {
+          try { await app.api.call(c.action, c.params); } catch (err) { /* shown as a failed row below */ }
+          const rec = app.api.recent().slice(-1)[0];
+          rows.push(speed.describe(rec || { action: c.action, ms: 0, ok: false }, c.label));
+        }
+        passes.push(rows);
+      }
+      return true;
+    }, 'Measuring…');
+    const ov = speed.overview(passes[1]);
+    results.replaceChildren(
+      h('h3', null, 'Run 1 (may include a cold start)'), table(passes[0]),
+      h('h3', null, 'Run 2'), table(passes[1]),
+      ov ? h('p', { class: 'muted small' }, `Typical call in run 2: ${ov.total} ms in total, ${ov.server} ms inside the script (${ov.serverShare}%), of which ${ov.sheet} ms reading the Sheet. The rest is Apps Script start-up and the network.`)
+        : h('p', { class: 'muted small' }, 'The server did not report timing: the new backend version is not deployed yet.'),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        try { await navigator.clipboard.writeText(speed.toText(passes)); toast('Copied'); } catch (x) { toast('Could not copy; take a screenshot instead', { error: true }); }
+      } }, 'Copy results'));
+    showRecent();
+  };
+  showRecent();
+  return h('section', { class: 'card' }, h('h2', null, 'Speed check'),
+    h('p', { class: 'muted small' }, 'Times five read-only requests, twice. It changes nothing. Total = what you wait; Script = time inside the server code; Sheet = part of that spent reading your Google Sheet. All in milliseconds.'),
+    h('button', { class: 'btn', type: 'button', onclick: run }, 'Run speed check'), results, recentBox);
 }

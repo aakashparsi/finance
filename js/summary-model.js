@@ -1,5 +1,6 @@
 // What the Summary headline says, computed from the getSummary reply. Pure and unit-tested; the view only formats and draws.
 import * as kpi from './kpi.js';
+import { dateLabel } from './calc.js';
 
 const EPS = 0.005;
 const PACE_TOLERANCE = 0.10;       // spending may run this far ahead of the calendar before it is called "ahead of pace"
@@ -62,4 +63,16 @@ export function splitAccounts(s) {
 /** How many categories are over budget (for the collapsed Budget header). */
 export function overBudgetCount(s) {
   return s.categories.filter((c) => c.balance < -EPS).length;
+}
+
+/**
+ * The "Last expense: 06 Dec" line for the month on screen. The server decides which entry counts (see lastExpenseDate_ in Summary.gs); this only words it.
+ * Returns null when the reply has no such field (an older backend still deployed), so the screen simply shows nothing.
+ * The year is added only when it is not the current one.
+ */
+export function lastExpenseLine(s, now = new Date()) {
+  if (!s || !s.last_expense) return null;
+  const d = s.last_expense.date;
+  if (!d) return 'Last expense: not updated this month';
+  return `Last expense: ${dateLabel(d)}${Number(d.slice(0, 4)) === now.getFullYear() ? '' : ' ' + d.slice(0, 4)}`;
 }

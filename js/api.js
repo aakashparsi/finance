@@ -12,9 +12,14 @@ const NETWORK_MESSAGE = 'Cannot reach the server. Check your connection and try 
 // idle connection). A short wait and a second try opens a fresh connection. Two retries, then the error is shown.
 const DEFAULT_RETRY_DELAYS_MS = [500, 1500];
 
-export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs = 30000, retryDelaysMs = DEFAULT_RETRY_DELAYS_MS, sleep }) {
+const KEEP_RECENT = 40;
+
+export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs = 30000, retryDelaysMs = DEFAULT_RETRY_DELAYS_MS, sleep, clock }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const now = clock || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  // The last few replies' round-trip times with the server's own timing, for the Settings speed check (open item 11).
+  const recent = [];
 
   /** One round trip. Throws ApiError('NETWORK') when the request or the reply did not arrive. */
   async function roundTrip(token, action, params) {
@@ -48,9 +53,11 @@ export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs 
 
   async function call(action, params = {}, retried = false) {
     const token = await getToken();
-    let body;
+    let body, started = now(), attempts = 1;
     for (let attempt = 0; ; attempt++) {
       try {
+        started = now();
+        attempts = attempt + 1;
         body = await roundTrip(token, action, params);
         break;
       } catch (e) {
@@ -60,6 +67,8 @@ export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs 
         await wait(retryDelaysMs[attempt]);
       }
     }
+    recent.push({ action, at: Date.now(), ms: now() - started, attempts, ok: !!(body && body.ok), timing: (body && body.timing) || null });
+    if (recent.length > KEEP_RECENT) recent.shift();
     if (body && body.ok) return body.data;
     const err = (body && body.error) || { code: 'BAD_RESPONSE', message: 'The server sent an unexpected reply.' };
     if (err.code === 'UNAUTHORIZED' && !retried && onUnauthorized) {
@@ -86,7 +95,7 @@ export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs 
     }
   }
 
-  return { call, warm };
+  return { call, warm, recent: () => recent.slice() };
 }
 
 export function friendlyError(e) {

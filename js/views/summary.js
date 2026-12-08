@@ -124,7 +124,10 @@ function accountsFold(s) {
 }
 
 function cards(s) {
-  const out = [snapshot(s)];
+  const out = [];
+  const last = model.lastExpenseLine(s);
+  if (last) out.push(h('p', { class: 'lastexp muted small' }, last));
+  out.push(snapshot(s));
   const w = s.warnings;
   const review = w.unidentified + w.needs_review;
   if (review > 0) {
