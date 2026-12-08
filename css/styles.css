@@ -115,6 +115,7 @@ button, input, select { font: inherit; color: inherit; }
 .chip-recheck { background: var(--over-bg); color: var(--over-fg); }
 .chip-review { background: var(--mid-bg); color: var(--mid-fg); }
 .chip-info { background: var(--none-bg); color: var(--none-fg); }
+.lastexp { margin: 0 2px; font-weight: 600; }
 .attention { border-color: var(--accent); }
 .attention button { margin-top: 8px; }
 
@@ -303,3 +304,10 @@ input[type=checkbox] { accent-color: var(--accent); width: 20px; height: 20px; }
 
 /* backups card: the status pill is a label, not a number */
 .pill.center { text-align: center; min-width: 64px; }
+
+/* Settings > Speed check */
+.speed { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0 10px; }
+.speed th, .speed td { padding: 5px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.speed th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.speed .num { text-align: right; font-variant-numeric: tabular-nums; }
+.speed-results h3, .speed-recent h3 { font-size: 13px; margin: 12px 0 2px; }
