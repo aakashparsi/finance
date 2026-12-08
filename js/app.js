@@ -2,6 +2,7 @@ import { h, $, clear } from './dom.js';
 import { createAuth } from './auth.js';
 import { createApi } from './api.js';
 import { createProgress } from './progress.js';
+import { watchResume } from './resume.js';
 import { S, app } from './state.js';
 import { errorCard } from './ui.js';
 import { viewSummary } from './views/summary.js';
@@ -79,6 +80,9 @@ async function start() {
 
   $('#app').hidden = false;
   $('#settings-btn').addEventListener('click', () => app.go('settings'));
+  // Back from another app (or internet is back): quietly open a fresh connection so the next Save does not hit a dead one.
+  let lastWarm = 0;
+  watchResume({ onResume: () => { const t = Date.now(); if (t - lastWarm < 5000) return; lastWarm = t; api.warm(); } });
   let lastRoute = routeOf();
   window.addEventListener('hashchange', () => {
     const route = routeOf();

@@ -1,6 +1,7 @@
 import { h } from '../dom.js';
 import * as calc from '../calc.js';
 import { buildAdd } from '../form-model.js';
+import { loadDraft, saveDraft, clearDraft } from '../draft.js';
 import { S, app } from '../state.js';
 import { opt, field, accountOptions, categoryOptions, fyMonthList, busy, attempt, toast } from '../ui.js';
 
@@ -12,13 +13,18 @@ function newForm() {
 }
 
 export async function viewAdd(el) {
-  if (!S.form) S.form = newForm();
+  if (!S.form) {
+    // First visit since the app opened: pick up an unsaved entry left by an app restart (see draft.js).
+    const draft = loadDraft();
+    S.form = draft || newForm();
+    if (draft) toast('Restored your unsaved entry');
+  }
   const F = S.form;
   const body = h('div', { class: 'card' });
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
 
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Entry type' },
-    TYPES.map(([key, label]) => h('button', { type: 'button', 'aria-pressed': String(F.type === key), onclick: () => { F.type = key; F.category = ''; error.hidden = true; el.replaceChildren(); viewAdd(el); } }, label)));
+    TYPES.map(([key, label]) => h('button', { type: 'button', 'aria-pressed': String(F.type === key), onclick: () => { F.type = key; F.category = ''; saveDraft(F); error.hidden = true; el.replaceChildren(); viewAdd(el); } }, label)));
   el.append(seg, body);
   draw();
 
@@ -26,7 +32,7 @@ export async function viewAdd(el) {
 
   function draw() {
     const bind = (node, key, after) => {
-      const on = () => { F[key] = node.value; if (after) after(); };
+      const on = () => { F[key] = node.value; saveDraft(F); if (after) after(); };
       node.addEventListener('input', on); node.addEventListener('change', on);
       return node;
     };
@@ -50,7 +56,7 @@ export async function viewAdd(el) {
       const d = calc.monthOfDate(F.date);
       monthHint.textContent = F.date && eff && eff !== d ? `Paid on ${calc.dateLabel(F.date)}, counts toward ${calc.monthLabel(eff)}.` : '';
     };
-    month.addEventListener('change', () => { F.budget_month = month.value; refreshMonth(); });
+    month.addEventListener('change', () => { F.budget_month = month.value; saveDraft(F); refreshMonth(); });
     const date = bind(h('input', { type: 'date', value: F.date }), 'date', () => { if (!F.budget_month) refreshMonth(); });
     refreshMonth();
 
@@ -87,6 +93,7 @@ export async function viewAdd(el) {
       const label = F.type === 'transfer' ? `${F.from} → ${F.to}` : [F.category, F.account].filter(Boolean).join(' · ');
       toast(`Saved ${calc.inr(r.params.amount !== undefined ? r.params.amount : r.params.transaction.amount)} · ${label}`);
       Object.assign(F, { amount: '', description: '', category: F.type === 'transfer' ? '' : '', client_id: calc.newClientId() });
+      clearDraft();                                                     // saved: nothing left to restore
       draw();
       const next = body.querySelector('#amt');
       if (next) next.focus();

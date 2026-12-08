@@ -7,29 +7,58 @@ export class ApiError extends Error {
   }
 }
 
-export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs = 30000 }) {
+const NETWORK_MESSAGE = 'Cannot reach the server. Check your connection and try again.';
+// After the phone has been in another app, its first request often fails although the internet is fine (iOS drops the
+// idle connection). A short wait and a second try opens a fresh connection. Two retries, then the error is shown.
+const DEFAULT_RETRY_DELAYS_MS = [500, 1500];
+
+export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs = 30000, retryDelaysMs = DEFAULT_RETRY_DELAYS_MS, sleep }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));
-  async function call(action, params = {}, retried = false) {
-    const token = await getToken();
+  const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  /** One round trip. Throws ApiError('NETWORK') when the request or the reply did not arrive. */
+  async function roundTrip(token, action, params) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-    let res;
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs) : null;
     try {
-      res = await doFetch(url, {
-        method: 'POST', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined,
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ token, action, params })
-      });
-    } catch (e) {
-      throw new ApiError('NETWORK', 'Cannot reach the server. Check your connection and try again.');
+      let res;
+      try {
+        res = await doFetch(url, {
+          method: 'POST', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ token, action, params })
+        });
+      } catch (e) {
+        const err = new ApiError('NETWORK', NETWORK_MESSAGE);
+        err.timedOut = timedOut;
+        throw err;
+      }
+      try {
+        return await res.json();
+      } catch (e) {
+        // A TypeError means the connection broke while the reply was arriving; a SyntaxError means the reply was not JSON.
+        if (e instanceof TypeError) { const err = new ApiError('NETWORK', NETWORK_MESSAGE); err.timedOut = timedOut; throw err; }
+        throw new ApiError('BAD_RESPONSE', 'The server sent an unexpected reply.');
+      }
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  async function call(action, params = {}, retried = false) {
+    const token = await getToken();
     let body;
-    try {
-      body = await res.json();
-    } catch (e) {
-      throw new ApiError('BAD_RESPONSE', 'The server sent an unexpected reply.');
+    for (let attempt = 0; ; attempt++) {
+      try {
+        body = await roundTrip(token, action, params);
+        break;
+      } catch (e) {
+        // A timeout is not retried: it already cost 30 seconds, and the request may have reached the server.
+        const retryable = e.code === 'NETWORK' && !e.timedOut && attempt < retryDelaysMs.length;
+        if (!retryable) throw e;
+        await wait(retryDelaysMs[attempt]);
+      }
     }
     if (body && body.ok) return body.data;
     const err = (body && body.error) || { code: 'BAD_RESPONSE', message: 'The server sent an unexpected reply.' };
@@ -39,7 +68,25 @@ export function createApi({ url, getToken, onUnauthorized, fetchImpl, timeoutMs 
     }
     throw new ApiError(err.code, err.message, err.details);
   }
-  return { call };
+
+  /**
+   * Quiet wake-up: a plain GET of the health address (no data, no sign-in). It makes the phone open a fresh connection and
+   * wakes the Apps Script instance, so the next real request is quick. Never throws, never shows anything.
+   */
+  async function warm() {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+    try {
+      const res = await doFetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+      return !!res && res.ok !== false;
+    } catch (e) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  return { call, warm };
 }
 
 export function friendlyError(e) {
