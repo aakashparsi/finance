@@ -2,13 +2,15 @@ import { h } from '../dom.js';
 import * as calc from '../calc.js';
 import { buildBudgets } from '../form-model.js';
 import { S, app } from '../state.js';
+import { FORM_MAX_AGE_MS } from '../store.js';
 import { monthNav, loading, busy, attempt, toast, uid } from '../ui.js';
 
 export async function viewBudget(el, alive) {
   el.append(monthNav(app.render));
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
-  S.boot = await app.api.call('bootstrap');                               // always edit the latest numbers
+  // Recent lists are reused (up to 5 minutes; any save through this app clears them), so the tab opens at once.
+  S.boot = await app.store.get('bootstrap', {}, { maxAge: FORM_MAX_AGE_MS });
   if (!alive()) return;
 
   const month = S.month;

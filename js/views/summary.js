@@ -3,15 +3,27 @@ import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import * as model from '../summary-model.js';
 import { S, app } from '../state.js';
-import { monthNav, loading, openEntriesFor } from '../ui.js';
+import { monthNav, loading, openEntriesFor, toast } from '../ui.js';
+import { sameData } from '../store.js';
 
 export async function viewSummary(el, alive) {
   el.append(monthNav(app.render));
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
-  const s = await app.api.call('getSummary', { budget_month: S.month });
+  const params = { budget_month: S.month };
+  // A month seen before appears at once from memory; the fresh copy replaces it only if something changed.
+  const seen = app.store.peek('getSummary', params);
+  if (seen) holder.replaceChildren(...cards(seen.value));
+  let s;
+  try {
+    s = await app.store.fetch('getSummary', params);
+  } catch (e) {
+    if (!seen) throw e;
+    if (alive()) toast('Could not refresh: showing the last numbers loaded', { error: true });
+    return;
+  }
   if (!alive()) return;
-  holder.replaceChildren(...cards(s));
+  if (!seen || !sameData(seen.value, s)) holder.replaceChildren(...cards(s));
 }
 
 const whole = (n) => calc.inr(Math.round(n));

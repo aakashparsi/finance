@@ -5,13 +5,14 @@ import { buildCategory } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, busy, busyToggle, attempt, toast } from '../ui.js';
 import * as speed from '../speed.js';
+import { FORM_MAX_AGE_MS } from '../store.js';
 
 const KINDS = ['bank', 'card', 'wallet', 'prepaid', 'person', 'other'];
 
 export async function viewSettings(el, alive) {
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
-  S.boot = await app.api.call('bootstrap');
+  S.boot = await app.store.get('bootstrap', {}, { maxAge: FORM_MAX_AGE_MS });   // see viewBudget
   if (!alive()) return;
   const boot = S.boot;
 
@@ -110,9 +111,9 @@ function speedCard() {
   const results = h('div', { class: 'speed-results' });
   const recentBox = h('div', { class: 'speed-recent' });
   const table = (rows) => h('table', { class: 'speed' },
-    h('thead', null, h('tr', null, ['What', 'Total', 'Script', 'Sheet', 'KB'].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
+    h('thead', null, h('tr', null, ['What', 'Total', 'Script', 'Sheet', 'KB', 'Cache'].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
     h('tbody', null, rows.map((r) => h('tr', null, h('td', null, r.label), h('td', { class: 'num' }, String(r.total)), h('td', { class: 'num' }, r.server === null ? '?' : String(r.server)),
-      h('td', { class: 'num' }, r.sheet === null ? '?' : String(r.sheet)), h('td', { class: 'num' }, r.kb === null ? '?' : String(r.kb))))));
+      h('td', { class: 'num' }, r.sheet === null ? '?' : String(r.sheet)), h('td', { class: 'num' }, r.kb === null ? '?' : String(r.kb)), h('td', { class: 'num' }, r.cache || '–')))));
   const showRecent = () => {
     const rows = app.api.recent().slice(-12).reverse().map((r) => speed.describe(r));
     recentBox.replaceChildren(h('h3', null, 'Last calls while you used the app'), rows.length ? table(rows) : h('p', { class: 'muted small' }, 'Nothing yet.'));
@@ -146,6 +147,6 @@ function speedCard() {
   };
   showRecent();
   return h('section', { class: 'card' }, h('h2', null, 'Speed check'),
-    h('p', { class: 'muted small' }, 'Times five read-only requests, twice. It changes nothing. Total = what you wait; Script = time inside the server code; Sheet = part of that spent reading your Google Sheet. All in milliseconds.'),
+    h('p', { class: 'muted small' }, 'Times five read-only requests, twice. It changes nothing. Total = what you wait; Script = time inside the server code; Sheet = part of that spent reading your Google Sheet; Cache = whether the server already had the five small tabs ready (hit) or had to read them (miss). Times in milliseconds.'),
     h('button', { class: 'btn', type: 'button', onclick: run }, 'Run speed check'), results, recentBox);
 }

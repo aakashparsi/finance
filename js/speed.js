@@ -32,6 +32,7 @@ export function describe(rec, label) {
     sheet: t ? whole(t.sheet_read_ms) : null,
     other: server === null ? null : Math.max(0, total - server),      // Apps Script start-up, redirect and network
     kb: t ? Math.round((t.bytes / 1024) * 10) / 10 : null,
+    cache: t && t.small_cache ? t.small_cache : '',                  // 'hit' | 'miss' | 'off' (server copy of the five small tabs)
     reads: t ? t.sheet_reads : null,
     rows: t ? t.sheet_rows : null,
     attempts: rec.attempts || 1,
@@ -53,10 +54,10 @@ export function overview(rows) {
 
 /** Plain text of a check, to paste into a message. */
 export function toText(passes, when = new Date()) {
-  const lines = [`Speed check ${when.toISOString().slice(0, 16).replace('T', ' ')}`, 'label | total ms | in script ms | sheet read ms | other ms | KB | tab reads | rows'];
+  const lines = [`Speed check ${when.toISOString().slice(0, 16).replace('T', ' ')}`, 'label | total ms | in script ms | sheet read ms | other ms | KB | tab reads | rows | small-tab cache'];
   passes.forEach((rows, i) => {
     lines.push(`-- run ${i + 1}`);
-    rows.forEach((r) => lines.push([r.label, r.total, r.server ?? '?', r.sheet ?? '?', r.other ?? '?', r.kb ?? '?', r.reads ?? '?', r.rows ?? '?'].join(' | ')));
+    rows.forEach((r) => lines.push([r.label, r.total, r.server ?? '?', r.sheet ?? '?', r.other ?? '?', r.kb ?? '?', r.reads ?? '?', r.rows ?? '?', r.cache || '-'].join(' | ')));
   });
   return lines.join('\n');
 }

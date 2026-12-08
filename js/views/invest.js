@@ -4,49 +4,94 @@ import * as kpi from '../kpi.js';
 import { buildInvestmentValues } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, openSheet, busy, attempt, toast } from '../ui.js';
+import { sameData } from '../store.js';
+
+const ALL = { limit: 5000 };
+const asOfParams = (boot) => { const m = kpi.asOfMonthOf(boot.investment_values); return m ? { budget_month: m } : null; };
+
+/**
+ * Loads what the screen needs with as few requests in a row as possible: the lists and every entry go out together, and the
+ * advance-balance Summary (for the month the values are as of) is asked for at once when an earlier copy of the lists tells us
+ * which month that is, otherwise right after the lists arrive.
+ */
+async function loadInvest() {
+  const store = app.store;
+  const known = store.peek('bootstrap');
+  const guess = known ? asOfParams(known.value) : null;
+  const guessP = guess ? store.fetch('getSummary', guess).catch(() => null) : null;
+  const allP = store.fetch('listTransactions', ALL);
+  allP.catch(() => {});                                                  // its failure is reported below; do not leave it unhandled meanwhile
+  const boot = await store.fetch('bootstrap');
+  const want = asOfParams(boot);
+  let summary = null;
+  if (want) summary = guess && guess.budget_month === want.budget_month ? await guessP : await store.fetch('getSummary', want).catch(() => null);
+  return { boot, all: await allP, summary };
+}
+
+const typingIn = (el) => { const a = document.activeElement; return !!a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 
 export async function viewInvest(el, alive) {
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
-  const [boot, all] = await Promise.all([app.api.call('bootstrap'), app.api.call('listTransactions', { limit: 5000 })]);
+  const store = app.store;
+
+  // Shown at once from memory when this screen was loaded before; the fresh copy replaces it only if something changed.
+  let shown = null;
+  const cb = store.peek('bootstrap'), ca = store.peek('listTransactions', ALL);
+  if (cb && ca) {
+    const sp = asOfParams(cb.value);
+    const cs = sp ? store.peek('getSummary', sp) : null;
+    if (!sp || cs) { shown = { boot: cb.value, all: ca.value, summary: cs ? cs.value : null }; render(shown); }
+  }
+  let fresh;
+  try {
+    fresh = await loadInvest();
+  } catch (e) {
+    if (!shown) throw e;
+    if (alive()) toast('Could not refresh: showing the last numbers loaded', { error: true });
+    return;
+  }
   if (!alive()) return;
-  S.boot = boot;
+  if (shown && (sameData(shown, fresh) || typingIn(el))) return;         // unchanged, or you are typing: do not redraw under your fingers
+  render(fresh);
 
-  const start = boot.settings.fy_start || '2026-04';
-  const last = all.transactions.reduce((m, t) => (t.budget_month > m ? t.budget_month : m), calc.currentMonth());
-  const months = [];
-  for (let m = start; m <= last && months.length < 24; m = calc.shiftMonth(m, 1)) months.push(m);
-  const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months);
-  const latest = [...rows].reverse().find((r) => r.hasValues) || rows[rows.length - 1];
-  const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
-  const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, k.asOf) : null;
-  let advance = [];
-  // the advance is read for the same month as the values (the KPI as-of month), so RD and the advance are never from different dates
-  try { if (k) advance = kpi.advanceBalances((await app.api.call('getSummary', { budget_month: k.asOf })).accounts); } catch (e) { /* optional */ }
-  if (!alive()) return;
-
-  const out = [];
-  if (k) out.push(performanceHero(k));
-  else out.push(h('section', { class: 'card hero' },
-    h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(latest.month)}`),
-    h('div', { class: 'hero-value num' }, latest.valueTotal === null ? '–' : calc.inr(latest.valueTotal)),
-    latest.gain === null ? h('span', { class: 'chip chip-info' }, 'Enter month-end values to see gain')
-      : h('span', { class: `chip ${latest.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${latest.gain >= 0 ? '+' : ''}${calc.pct(latest.gain)} on ${calc.inr(latest.cumulativeInvested)} invested`),
-    h('p', { class: 'muted small' }, 'Invested comes from your entries. Values are what you type at month end.')));
-  if (k) out.push(...performanceCards(k, budget, advance, calc.monthLabel(k.asOf)));
-  out.push(h('button', { class: 'btn primary', type: 'button', onclick: () => openValues(boot, rows) }, 'Update month-end values'));
-
-  [...rows].reverse().forEach((r) => {
-    out.push(h('section', { class: 'card inv-month' },
-      h('div', { class: 'inv-top' }, h('span', null, calc.monthLabel(r.month)),
-        r.gain === null ? h('span', { class: 'muted small' }, 'no values yet') : h('span', { class: r.gain >= 0 ? 'in' : 'out' }, `${r.gain >= 0 ? '+' : ''}${calc.pct(r.gain)}`)),
-      h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Put in this month'), h('span', { class: 'num' }, calc.inr(r.investedTotal))),
-      h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total invested'), h('span', { class: 'num' }, calc.inr(r.cumulativeInvested))),
-      h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total value'), h('span', { class: 'num' }, r.valueTotal === null ? '–' : calc.inr(r.valueTotal))),
-      h('div', { class: 'inv-classes' }, calc.INVEST_CLASSES.map((c) =>
-        h('div', null, c, h('b', null, calc.inr(r.invested[c])), h('span', { class: 'muted' }, r.values[c] === null ? 'no value' : `${r.carried[c] ? 'carried ' : ''}${calc.inr(r.values[c])}`))))));
-  });
-  holder.replaceChildren(...out);
+  function render({ boot, all, summary }) {
+    S.boot = boot;
+    const start = boot.settings.fy_start || '2026-04';
+    const last = all.transactions.reduce((m, t) => (t.budget_month > m ? t.budget_month : m), calc.currentMonth());
+    const months = [];
+    for (let m = start; m <= last && months.length < 24; m = calc.shiftMonth(m, 1)) months.push(m);
+    const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months);
+    const latest = [...rows].reverse().find((r) => r.hasValues) || rows[rows.length - 1];
+    const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
+    const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, k.asOf) : null;
+    let advance = [];
+    // the advance is read for the same month as the values (the KPI as-of month), so RD and the advance are never from different dates
+    try { if (k && summary) advance = kpi.advanceBalances(summary.accounts); } catch (e) { /* optional */ }
+  
+    const out = [];
+    if (k) out.push(performanceHero(k));
+    else out.push(h('section', { class: 'card hero' },
+      h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(latest.month)}`),
+      h('div', { class: 'hero-value num' }, latest.valueTotal === null ? '–' : calc.inr(latest.valueTotal)),
+      latest.gain === null ? h('span', { class: 'chip chip-info' }, 'Enter month-end values to see gain')
+        : h('span', { class: `chip ${latest.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${latest.gain >= 0 ? '+' : ''}${calc.pct(latest.gain)} on ${calc.inr(latest.cumulativeInvested)} invested`),
+      h('p', { class: 'muted small' }, 'Invested comes from your entries. Values are what you type at month end.')));
+    if (k) out.push(...performanceCards(k, budget, advance, calc.monthLabel(k.asOf)));
+    out.push(h('button', { class: 'btn primary', type: 'button', onclick: () => openValues(boot, rows) }, 'Update month-end values'));
+  
+    [...rows].reverse().forEach((r) => {
+      out.push(h('section', { class: 'card inv-month' },
+        h('div', { class: 'inv-top' }, h('span', null, calc.monthLabel(r.month)),
+          r.gain === null ? h('span', { class: 'muted small' }, 'no values yet') : h('span', { class: r.gain >= 0 ? 'in' : 'out' }, `${r.gain >= 0 ? '+' : ''}${calc.pct(r.gain)}`)),
+        h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Put in this month'), h('span', { class: 'num' }, calc.inr(r.investedTotal))),
+        h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total invested'), h('span', { class: 'num' }, calc.inr(r.cumulativeInvested))),
+        h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total value'), h('span', { class: 'num' }, r.valueTotal === null ? '–' : calc.inr(r.valueTotal))),
+        h('div', { class: 'inv-classes' }, calc.INVEST_CLASSES.map((c) =>
+          h('div', null, c, h('b', null, calc.inr(r.invested[c])), h('span', { class: 'muted' }, r.values[c] === null ? 'no value' : `${r.carried[c] ? 'carried ' : ''}${calc.inr(r.values[c])}`))))));
+    });
+    holder.replaceChildren(...out);
+  }
 }
 
 function openValues(boot, rows) {

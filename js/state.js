@@ -14,6 +14,7 @@ export const S = {
 export const app = {
   api: null,
   auth: null,
+  store: null,                      // in-memory copy of server replies (js/store.js)
   render: () => {},
   go: (route) => { location.hash = '#/' + route; }
 };

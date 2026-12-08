@@ -2,6 +2,7 @@ import { h, $, clear } from './dom.js';
 import { createAuth } from './auth.js';
 import { createApi } from './api.js';
 import { createProgress } from './progress.js';
+import { createStore } from './store.js';
 import { watchResume } from './resume.js';
 import { S, app } from './state.js';
 import { errorCard } from './ui.js';
@@ -62,7 +63,10 @@ async function start() {
     if (active) barTimer = setTimeout(() => bar.classList.add('on'), 120); else bar.classList.remove('on');
   });
   api.call = progress.track(api.call);
-  Object.assign(app, { api, auth, render, go: (route) => {
+  // Screens already seen are shown from memory while a fresh copy loads; any write through api.call clears that memory (js/store.js).
+  const store = createStore(api.call);
+  api.call = store.call;
+  Object.assign(app, { api, auth, store, render, go: (route) => {
     if (location.hash === '#/' + route) { render(); S.keepFilters = false; } else location.hash = '#/' + route;
   } });
 
@@ -92,8 +96,10 @@ async function start() {
     lastRoute = route;
     render();
   });
+  // Every request costs about 2 s before the server works, so the lists and the first screen are asked for together, not one after the other.
+  if (routeOf() === 'summary') store.fetch('getSummary', { budget_month: S.month }).catch(() => {});   // the Summary view joins this request
   try {
-    S.boot = await api.call('bootstrap');
+    S.boot = await store.fetch('bootstrap');
   } catch (e) {
     clear($('#view'));
     $('#view').append(errorCard(e, () => location.reload()));

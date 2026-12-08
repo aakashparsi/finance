@@ -3,6 +3,7 @@ import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import { buildEdit } from '../form-model.js';
 import { S, app } from '../state.js';
+import { sameData } from '../store.js';
 import { monthNav, loading, opt, field, accountOptions, categoryOptions, fyMonthList, openSheet, busy, attempt, toast } from '../ui.js';
 
 export async function viewEntries(el, alive) {
@@ -22,10 +23,19 @@ export async function viewEntries(el, alive) {
   const list = h('div', null, loading());
   el.append(h('div', { class: 'filters' }, search, filter, cat, acct), count, list);
 
-  const data = await app.api.call('listTransactions', { budget_month: S.month, limit: 1000 });
+  const params = { budget_month: S.month, limit: 1000 };
+  const seen = app.store.peek('listTransactions', params);          // a month seen before appears at once, then refreshes quietly
+  if (seen) { rows = seen.value.transactions; draw(); }
+  let data;
+  try {
+    data = await app.store.fetch('listTransactions', params);
+  } catch (e) {
+    if (!seen) throw e;
+    if (alive()) toast('Could not refresh: showing the last entries loaded', { error: true });
+    return;
+  }
   if (!alive()) return;
-  rows = data.transactions;
-  draw();
+  if (!seen || !sameData(seen.value, data)) { rows = data.transactions; draw(); }
 
   function matches(item) {
     const q = F.search.trim().toLowerCase();
