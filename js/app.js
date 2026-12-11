@@ -53,7 +53,8 @@ async function start() {
     showSetupProblem('Not configured yet. Copy js/config.example.js to config.js and fill in your API address and Google client id.');
     return;
   }
-  const auth = createAuth({ clientId: cfg.GOOGLE_CLIENT_ID, dev: !!cfg.DEV_MODE });
+  // After a Google sign-in the app asks for its own 7-day pass (js/auth.js); app.api is set a few lines below.
+  const auth = createAuth({ clientId: cfg.GOOGLE_CLIENT_ID, dev: !!cfg.DEV_MODE, exchange: () => app.api.call('startSession') });
   const api = createApi({ url: cfg.API_URL, getToken: () => auth.getToken(), onUnauthorized: () => auth.requestSignIn() });
   // One thin bar on top whenever any request is in flight; it appears after a short delay so quick requests do not flicker.
   const bar = $('#progress');

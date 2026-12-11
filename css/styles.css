@@ -311,3 +311,5 @@ input[type=checkbox] { accent-color: var(--accent); width: 20px; height: 20px; }
 .speed th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .speed .num { text-align: right; font-variant-numeric: tabular-nums; }
 .speed-results h3, .speed-recent h3 { font-size: 13px; margin: 12px 0 2px; }
+
+.btn-col { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }

@@ -68,7 +68,14 @@ export async function viewSettings(el, alive) {
 
   const account = h('section', { class: 'card' }, h('h2', null, 'This device'),
     h('div', { class: 'kv' }, h('span', null, 'Signed in as'), h('span', { class: 'muted' }, app.auth.email || 'unknown')),
-    h('button', { class: 'btn danger', type: 'button', onclick: () => { app.auth.signOut(); location.reload(); } }, 'Sign out'));
+    app.auth.passUntil ? h('p', { class: 'muted small' }, `Stays signed in on this device until ${new Date(app.auth.passUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, then Google asks again.`) : null,
+    h('div', { class: 'btn-col' },
+    h('button', { class: 'btn danger', type: 'button', onclick: () => { app.auth.signOut(); location.reload(); } }, 'Sign out on this device'),
+    h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+      if (!window.confirm('Sign out on every device? Each one will need Google sign-in again.')) return;
+      const done = await attempt(() => busy(e.currentTarget, () => app.api.call('signOutEverywhere'), 'Signing out…'));
+      if (done) { app.auth.signOut(); location.reload(); }
+    } }, 'Sign out on all devices')));
   if (app.auth.dev) account.append(h('p', { class: 'muted small' }, 'Local test mode: data lives in memory and resets when the dev server restarts.'));
 
   const backup = h('section', { class: 'card' }, h('h2', null, 'Backups'));
