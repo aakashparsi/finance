@@ -21,15 +21,19 @@ export function yearsOf(boot) {
 
 export const monthsOfYear = (y) => Array.from({ length: 12 }, (_, i) => shiftMonth(y.start, i));
 
-/** [{ fy, status, months }] oldest first: what the month picker shows. */
-export function monthGroups(boot) {
-  return yearsOf(boot).map((y) => ({ fy: y.fy, status: y.status, months: monthsOfYear(y) }));
+/**
+ * [{ fy, status, months }] oldest first: what the month picker shows. `through` ('2026-12') hides the months after it, because a
+ * month that has not started has nothing in it; a year with no month left to show is left out.
+ */
+export function monthGroups(boot, through) {
+  return yearsOf(boot).map((y) => ({ fy: y.fy, status: y.status, months: monthsOfYear(y).filter((m) => !through || m <= through) }))
+    .filter((g) => g.months.length);
 }
 
-export const allMonths = (boot) => monthGroups(boot).flatMap((g) => g.months);
+export const allMonths = (boot, through) => monthGroups(boot, through).flatMap((g) => g.months);
 
-/** Months where entries and budgets can be added or changed. */
-export const openMonths = (boot) => monthGroups(boot).filter((g) => g.status === 'open').flatMap((g) => g.months);
+/** Months where entries and budgets can be added or changed (open years only). */
+export const openMonths = (boot, through) => monthGroups(boot, through).filter((g) => g.status === 'open').flatMap((g) => g.months);
 
 /** 'open', 'closed', or 'notstarted' (also for a month in a year the app does not know). */
 export function statusOfMonth(boot, month) {
@@ -48,8 +52,8 @@ export function readOnlyNote(boot, month) {
 /** What the picker calls a year: 'FY25-26 (closed)'. */
 export const groupLabel = (g) => (g.status === 'open' ? g.fy : `${g.fy} (${g.status === 'closed' ? 'closed' : 'not started'})`);
 
-/** The month to show when the remembered one is not in the picker: the current month if listed, else the newest month. */
+/** The month to show when the remembered one is not in the picker: the current month if listed, else the newest month shown. */
 export function defaultMonth(boot, current) {
-  const months = allMonths(boot);
+  const months = allMonths(boot, current);
   return months.includes(current) ? current : months[months.length - 1];
 }

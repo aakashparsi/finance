@@ -7,7 +7,7 @@ import { FORM_MAX_AGE_MS } from '../store.js';
 import { monthNav, loading, busy, attempt, toast, uid, readOnlyNote } from '../ui.js';
 
 export async function viewBudget(el, alive) {
-  append(el, [monthNav(app.render), readOnlyNote(S.month)]);      // dom append: skips null (the native one would print "null")
+  append(el, [monthNav(app.render, { ahead: 1 }), readOnlyNote(S.month)]);      // the next month can be planned      // dom append: skips null (the native one would print "null")
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
   // Recent lists are reused (up to 5 minutes; any save through this app clears them), so the tab opens at once.

@@ -92,11 +92,15 @@ export function categoryOptions({ kind, blank, include } = {}) {
           ...groups.map((g) => h('optgroup', { label: g.name }, g.items.map((c) => opt(c.name, c.name))))];
 }
 
-/** Every month of every known financial year (what the picker and the arrows move through). */
-export function fyMonthList() { return years.allMonths(S.boot); }
+/**
+ * The months of every known financial year up to the current month, plus `ahead` more (what the picker and the arrows move
+ * through). Months that have not started are not offered, except where planning ahead makes sense: the next month for a budget
+ * or for an entry that counts toward it.
+ */
+export function fyMonthList(ahead = 0) { return years.allMonths(S.boot, calc.shiftMonth(calc.currentMonth(), ahead)); }
 
-/** Months where entries and budgets may be added or changed (open years only). */
-export function openMonthList() { return years.openMonths(S.boot); }
+/** Months where entries and budgets may be added or changed (open years only), up to the next month. */
+export function openMonthList(ahead = 1) { return years.openMonths(S.boot, calc.shiftMonth(calc.currentMonth(), ahead)); }
 
 /** A note under the month picker when the month cannot be changed; null for an open year. */
 export function readOnlyNote(month) {
@@ -104,15 +108,16 @@ export function readOnlyNote(month) {
   return text ? h('p', { class: 'readonly muted small', role: 'note' }, text) : null;
 }
 
-export function monthNav(onChange) {
-  const months = fyMonthList();
-  if (!months.includes(S.month)) S.month = years.defaultMonth(S.boot, calc.currentMonth());
+export function monthNav(onChange, { ahead = 0 } = {}) {
+  const through = calc.shiftMonth(calc.currentMonth(), ahead);
+  const months = fyMonthList(ahead);
+  if (!months.includes(S.month)) S.month = years.defaultMonth(S.boot, through);
   const step = (d) => () => {
     const next = calc.shiftMonth(S.month, d);
     if (months.includes(next)) { S.month = next; onChange(); }
   };
   const sel = h('select', { 'aria-label': 'Month', value: S.month, onchange: (e) => { S.month = e.target.value; onChange(); } },
-    years.monthGroups(S.boot).map((g) => h('optgroup', { label: years.groupLabel(g) }, g.months.map((m) => opt(m, calc.monthLabel(m))))));
+    years.monthGroups(S.boot, through).map((g) => h('optgroup', { label: years.groupLabel(g) }, g.months.map((m) => opt(m, calc.monthLabel(m))))));
   return h('div', { class: 'monthnav' },
     h('button', { type: 'button', 'aria-label': 'Previous month', disabled: !months.includes(calc.shiftMonth(S.month, -1)), onclick: step(-1) }, icon('chevron-left', 22)),
     sel,
