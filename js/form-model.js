@@ -52,7 +52,7 @@ export function buildEdit(original, v) {
   if (!next.account && !next.category) return { error: 'Choose an account or a category.' };
   const changes = {};
   Object.keys(next).forEach((k) => { if (next[k] !== original[k]) changes[k] = next[k]; });
-  return { action: 'updateTransaction', params: { id: original.id, expected_updated_at: original.updated_at, changes },
+  return { action: 'updateTransaction', params: { id: original.id, budget_month: original.budget_month, expected_updated_at: original.updated_at, changes },
            changed: Object.keys(changes).length > 0 };
 }
 

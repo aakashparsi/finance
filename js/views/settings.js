@@ -3,7 +3,8 @@ import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import { buildCategory } from '../form-model.js';
 import { S, app } from '../state.js';
-import { loading, opt, field, busy, busyToggle, attempt, toast } from '../ui.js';
+import { loading, opt, field, busy, busyToggle, attempt, toast, openSheet } from '../ui.js';
+import * as years from '../years-model.js';
 import * as speed from '../speed.js';
 import { FORM_MAX_AGE_MS } from '../store.js';
 
@@ -92,9 +93,48 @@ export async function viewSettings(el, alive) {
   // The card is optional: an older server without backups just leaves it out.
   app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
 
-  holder.replaceChildren(appearance(), speedCard(), accounts, cats, account);
+  holder.replaceChildren(appearance(), yearsCard(boot), speedCard(), accounts, cats, account);
 }
 
+
+const STATUS_WORDS = { open: 'Open', closed: 'Closed', notstarted: 'Not started' };
+
+/**
+ * Financial years (open item 7, stage S3). A closed year is read-only. "Start" opens the next year: it closes the newest one and
+ * carries each account's closing balance into the new year as its opening balance. The latest closed year can be reopened to add
+ * something forgotten; closing it again refreshes the next year's opening balances.
+ */
+function yearsCard(boot) {
+  const card = h('section', { class: 'card' }, h('h2', null, 'Financial years'));
+  const list = years.yearsOf(boot).slice().reverse();
+  list.forEach((y) => {
+    const act = (label, action, ask, done) => h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+      if (ask && !window.confirm(ask)) return;
+      const r = await attempt(() => busy(e.currentTarget, () => app.api.call(action, { fy: y.fy }), '…'));
+      if (r !== undefined) { toast(done(r)); app.render(); }
+    } }, label);
+    const buttons = [];
+    if (y.can_reopen) buttons.push(act('Reopen', 'reopenYear', `Reopen ${y.fy}? You can then add or fix entries in it. Close it again when you are done.`, () => `${y.fy} is open again`));
+    if (y.can_close) buttons.push(act('Close', 'closeYear', null, (r) => (r.refreshed ? `${y.fy} closed; the next year's opening balances were refreshed` : `${y.fy} closed`)));
+    card.append(h('div', { class: 'kv' },
+      h('span', null, y.fy, h('span', { class: 'muted small' }, ` · ${calc.monthLabelShort(y.start)} to ${calc.monthLabelShort(y.end)}`)),
+      h('span', { class: 'year-actions' }, h('span', { class: `chip chip-${y.status === 'open' ? 'ok' : 'info'}` }, STATUS_WORDS[y.status] || y.status), ...buttons)));
+  });
+  if (boot.next_fy) {
+    const fy = boot.next_fy;
+    card.append(h('button', { class: 'btn', type: 'button', onclick: () => openSheet(`Start ${fy}`, (body, close) => {
+      const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const r = await attempt(() => busy(go, () => app.api.call('startYear', { fy }), 'Starting…'));
+        if (r !== undefined) { close(); toast(`${fy} started`); app.render(); }
+      } }, `Start ${fy}`);
+      body.append(
+        h('p', null, `This closes ${list[0].fy} (it becomes read-only) and opens ${fy}. Each account's balance at the end of ${list[0].fy} becomes its opening balance in ${fy}.`),
+        h('p', { class: 'muted small' }, `You can reopen ${list[0].fy} afterwards if you forgot something, and close it again to refresh the opening balances.`),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), go));
+    }) }, `Start ${fy}`));
+  }
+  return card;
+}
 
 const THEMES = [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System', 'auto']];
 

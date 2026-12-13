@@ -4,11 +4,11 @@ import * as calc from '../calc.js';
 import { buildEdit } from '../form-model.js';
 import { S, app } from '../state.js';
 import { sameData } from '../store.js';
-import { monthNav, loading, opt, field, accountOptions, categoryOptions, fyMonthList, openSheet, busy, attempt, toast } from '../ui.js';
+import { monthNav, loading, opt, field, accountOptions, categoryOptions, openMonthList, openSheet, busy, attempt, toast, readOnlyNote } from '../ui.js';
 
 export async function viewEntries(el, alive) {
   const F = S.filters;
-  el.append(monthNav(app.render));
+  el.append(monthNav(app.render), readOnlyNote(S.month));
   let rows = [];
 
   const search = h('input', { type: 'search', placeholder: 'Search notes', value: F.search, 'aria-label': 'Search notes',
@@ -82,17 +82,17 @@ export async function viewEntries(el, alive) {
   }
 }
 
-async function removeEntry(id, label) {
-  await app.api.call('deleteTransaction', { id });
+async function removeEntry(id, label, month) {
+  await app.api.call('deleteTransaction', { id, budget_month: month });         // the month names the year, so only that year is read
   toast(`Deleted ${label}`, { action: { label: 'Undo', run: () => attempt(async () => {
-    await app.api.call('restoreTransaction', { id });
+    await app.api.call('restoreTransaction', { id, budget_month: month });
     toast('Restored');
     app.render();
   }) } });
   app.render();
 }
 
-function deleteButton(close, id, label) {
+function deleteButton(close, id, label, month) {
   let armed = false, timer;
   const btn = h('button', { class: 'btn danger', type: 'button', onclick: async () => {
     if (!armed) {
@@ -101,7 +101,7 @@ function deleteButton(close, id, label) {
       return;
     }
     clearTimeout(timer);
-    await attempt(() => busy(btn, async () => { await removeEntry(id, label); close(); }, 'Deleting…'));
+    await attempt(() => busy(btn, async () => { await removeEntry(id, label, month); close(); }, 'Deleting…'));
   } }, 'Delete');
   return btn;
 }
@@ -112,8 +112,9 @@ function openTransfer(item) {
       h('p', null, `${calc.inr(item.amount)} from ${item.from} to ${item.to}`),
       h('p', { class: 'muted small' }, `${calc.dateLabel(item.date)} · counts toward ${calc.monthLabel(item.budget_month)}` + (item.description ? ` · ${item.description}` : '')),
       h('p', { class: 'muted small' }, 'To change a transfer, delete it and add it again. Both sides are removed together.'),
+      readOnlyNote(item.budget_month),
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Close'),
-        deleteButton(close, item.id, 'transfer')));
+        readOnlyNote(item.budget_month) ? null : deleteButton(close, item.id, 'transfer', item.budget_month)));
   });
 }
 
@@ -126,7 +127,8 @@ function openEdit(row) {
 
     const amount = bind(h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: v.amount }), 'amount');
     const date = bind(h('input', { type: 'date', value: v.date }), 'date');
-    const month = bind(h('select', { value: v.budget_month }, fyMonthList().concat(fyMonthList().includes(v.budget_month) ? [] : [v.budget_month]).map((m) => opt(m, calc.monthLabelShort(m)))), 'budget_month');
+    const choices = openMonthList();
+    const month = bind(h('select', { value: v.budget_month }, choices.concat(choices.includes(v.budget_month) ? [] : [v.budget_month]).map((m) => opt(m, calc.monthLabelShort(m)))), 'budget_month');
     const direction = bind(h('select', { value: v.direction }, opt('', 'No money moved (budget only)'), opt('Debit', 'Money out'), opt('Credit', 'Money in')), 'direction');
     const account = bind(h('select', { value: v.account }, accountOptions({ blank: '(none)', include: row.account })), 'account');
     const category = bind(h('select', { value: v.category }, categoryOptions({ blank: '(none)', include: row.category })), 'category');
@@ -149,11 +151,17 @@ function openEdit(row) {
       }
     } }, 'Save');
 
+    const locked = readOnlyNote(row.budget_month);
+    if (locked) {
+      [amount, date, month, direction, account, category, desc, status].forEach((x) => { x.disabled = true; });
+      save.disabled = true;
+    }
     body.append(
+      locked,
       field('Amount', amount, 'You can type a sum like 1500+200', 'amount'),
       h('div', { class: 'row2' }, field('Date', date), field('Counts toward', month)),
       h('div', { class: 'row2' }, field('Money', direction), field('Account', account)),
       field('Category', category), field('Note', desc), field('Review status', status), error,
-      h('div', { class: 'actions' }, save, deleteButton(close, row.id, 'entry')));
+      h('div', { class: 'actions' }, save, locked ? null : deleteButton(close, row.id, 'entry', row.budget_month)));
   });
 }

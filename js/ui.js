@@ -2,6 +2,7 @@
 import { h, $, clear } from './dom.js';
 import { icon } from './icons.js';
 import * as calc from './calc.js';
+import * as years from './years-model.js';
 import { friendlyError } from './api.js';
 import { S, app } from './state.js';
 
@@ -91,20 +92,27 @@ export function categoryOptions({ kind, blank, include } = {}) {
           ...groups.map((g) => h('optgroup', { label: g.name }, g.items.map((c) => opt(c.name, c.name))))];
 }
 
-export function fyMonthList() {
-  const start = (S.boot && S.boot.settings && S.boot.settings.fy_start) || '2026-04';
-  return calc.fyMonths(start, 12);
+/** Every month of every known financial year (what the picker and the arrows move through). */
+export function fyMonthList() { return years.allMonths(S.boot); }
+
+/** Months where entries and budgets may be added or changed (open years only). */
+export function openMonthList() { return years.openMonths(S.boot); }
+
+/** A note under the month picker when the month cannot be changed; null for an open year. */
+export function readOnlyNote(month) {
+  const text = years.readOnlyNote(S.boot, month);
+  return text ? h('p', { class: 'readonly muted small', role: 'note' }, text) : null;
 }
 
 export function monthNav(onChange) {
   const months = fyMonthList();
-  if (!months.includes(S.month)) S.month = months.includes(calc.currentMonth()) ? calc.currentMonth() : months[0];
+  if (!months.includes(S.month)) S.month = years.defaultMonth(S.boot, calc.currentMonth());
   const step = (d) => () => {
     const next = calc.shiftMonth(S.month, d);
     if (months.includes(next)) { S.month = next; onChange(); }
   };
   const sel = h('select', { 'aria-label': 'Month', value: S.month, onchange: (e) => { S.month = e.target.value; onChange(); } },
-    months.map((m) => opt(m, calc.monthLabel(m))));
+    years.monthGroups(S.boot).map((g) => h('optgroup', { label: years.groupLabel(g) }, g.months.map((m) => opt(m, calc.monthLabel(m))))));
   return h('div', { class: 'monthnav' },
     h('button', { type: 'button', 'aria-label': 'Previous month', disabled: !months.includes(calc.shiftMonth(S.month, -1)), onclick: step(-1) }, icon('chevron-left', 22)),
     sel,

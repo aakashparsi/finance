@@ -3,11 +3,11 @@ import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import * as model from '../summary-model.js';
 import { S, app } from '../state.js';
-import { monthNav, loading, openEntriesFor, toast } from '../ui.js';
+import { monthNav, loading, openEntriesFor, toast, readOnlyNote } from '../ui.js';
 import { sameData } from '../store.js';
 
 export async function viewSummary(el, alive) {
-  el.append(monthNav(app.render));
+  el.append(monthNav(app.render), readOnlyNote(S.month));
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
   const params = { budget_month: S.month };
@@ -149,10 +149,14 @@ function cards(s) {
         (w.undated ? `; ${w.undated} ${w.undated === 1 ? 'has' : 'have'} no date.` : '.')),
       h('button', { class: 'btn small', type: 'button', onclick: () => openEntriesFor({ filter: 'review' }) }, 'Review now')));
   }
-  out.push(tiles(s));
+  // Months before the first balance period have no opening balances, so only spend and budget are shown for them.
+  const balances = s.balances !== false;
+  if (balances) out.push(tiles(s));
   const spent = spending(s);
   if (spent) out.push(spent);
-  out.push(budgetFold(s), accountsFold(s));
+  out.push(budgetFold(s));
+  if (balances) out.push(accountsFold(s));
+  else out.push(h('p', { class: 'muted small' }, 'Account balances are not kept for this period, only spending and budgets.'));
   if (s.income.by_category.length) {
     const inc = h('section', { class: 'card' }, h('h2', null, 'Income this month'));
     s.income.by_category.forEach((r) => inc.append(h('div', { class: 'kv' }, h('span', null, r.category), h('span', { class: 'num in' }, calc.inr(r.amount)))));

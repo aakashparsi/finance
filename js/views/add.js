@@ -3,7 +3,8 @@ import * as calc from '../calc.js';
 import { buildAdd } from '../form-model.js';
 import { loadDraft, saveDraft, clearDraft } from '../draft.js';
 import { S, app } from '../state.js';
-import { opt, field, accountOptions, categoryOptions, fyMonthList, busy, attempt, toast } from '../ui.js';
+import * as years from '../years-model.js';
+import { opt, field, accountOptions, categoryOptions, openMonthList, busy, attempt, toast } from '../ui.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -49,12 +50,16 @@ export async function viewAdd(el) {
     updatePreview();
 
     const monthHint = h('div', { class: 'hint' });
-    const month = h('select', { value: effectiveMonth(), 'aria-label': 'Counts toward' }, fyMonthList().map((m) => opt(m, calc.monthLabelShort(m))));
+    const choices = openMonthList();
+    // a date in a closed year is kept in the list so the form shows what will be refused, instead of silently picking another month
+    const shown = choices.includes(effectiveMonth()) || !effectiveMonth() ? choices : choices.concat([effectiveMonth()]);
+    const month = h('select', { value: effectiveMonth(), 'aria-label': 'Counts toward' }, shown.map((m) => opt(m, calc.monthLabelShort(m))));
     const refreshMonth = () => {
       const eff = effectiveMonth();
       if (eff && month.value !== eff) month.value = eff;
       const d = calc.monthOfDate(F.date);
-      monthHint.textContent = F.date && eff && eff !== d ? `Paid on ${calc.dateLabel(F.date)}, counts toward ${calc.monthLabel(eff)}.` : '';
+      const locked = eff ? years.readOnlyNote(S.boot, eff) : null;
+      monthHint.textContent = locked || (F.date && eff && eff !== d ? `Paid on ${calc.dateLabel(F.date)}, counts toward ${calc.monthLabel(eff)}.` : '');
     };
     month.addEventListener('change', () => { F.budget_month = month.value; saveDraft(F); refreshMonth(); });
     const date = bind(h('input', { type: 'date', value: F.date }), 'date', () => { if (!F.budget_month) refreshMonth(); });
@@ -87,6 +92,8 @@ export async function viewAdd(el) {
     async function submit() {
       const r = buildAdd(F, { categories: S.boot.categories });
       if (r.error) { error.textContent = r.error; error.hidden = false; return; }
+      const locked = years.readOnlyNote(S.boot, effectiveMonth());
+      if (locked) { error.textContent = locked; error.hidden = false; return; }
       error.hidden = true;
       const done = await attempt(() => busy(save, () => app.api.call(r.action, r.params)));
       if (done === undefined) return;                                   // failed: the form is kept, retry reuses the same id
