@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, append } from '../dom.js';
 import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import * as model from '../summary-model.js';
@@ -7,7 +7,7 @@ import { monthNav, loading, openEntriesFor, toast, readOnlyNote } from '../ui.js
 import { sameData } from '../store.js';
 
 export async function viewSummary(el, alive) {
-  el.append(monthNav(app.render), readOnlyNote(S.month));
+  append(el, [monthNav(app.render), readOnlyNote(S.month)]);      // dom append: skips null (the native one would print "null")
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
   const params = { budget_month: S.month };

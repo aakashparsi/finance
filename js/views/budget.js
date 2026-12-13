@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, append } from '../dom.js';
 import * as calc from '../calc.js';
 import { buildBudgets } from '../form-model.js';
 import { S, app } from '../state.js';
@@ -7,7 +7,7 @@ import { FORM_MAX_AGE_MS } from '../store.js';
 import { monthNav, loading, busy, attempt, toast, uid, readOnlyNote } from '../ui.js';
 
 export async function viewBudget(el, alive) {
-  el.append(monthNav(app.render), readOnlyNote(S.month));
+  append(el, [monthNav(app.render), readOnlyNote(S.month)]);      // dom append: skips null (the native one would print "null")
   const holder = h('div', { class: 'stack' }, loading());
   el.append(holder);
   // Recent lists are reused (up to 5 minutes; any save through this app clears them), so the tab opens at once.
@@ -17,7 +17,13 @@ export async function viewBudget(el, alive) {
   const month = S.month;
   const cats = S.boot.categories.filter((c) => c.kind === 'spend' && c.active).sort((a, b) => a.sort_order - b.sort_order);
   const current = {};
-  S.boot.budgets.filter((b) => b.budget_month === month).forEach((b) => { current[b.category] = b.amount; });
+  // The launch reply carries the budgets of the open years only; an older month's budgets are asked for when it is opened.
+  let monthBudgets = S.boot.budgets.filter((b) => b.budget_month === month);
+  if (S.boot.budgets_from && month < S.boot.budgets_from) {
+    try { monthBudgets = (await app.store.get('getBudgets', { budget_month: month }, { maxAge: FORM_MAX_AGE_MS })).budgets; } catch (e) { monthBudgets = []; }
+    if (!alive()) return;
+  }
+  monthBudgets.forEach((b) => { current[b.category] = b.amount; });
   const inputs = {};
   const totalEl = h('span', { class: 'num' });
   const groupEls = {};

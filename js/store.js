@@ -7,7 +7,7 @@
 //  - a reply that was requested before a clear is never stored, so a slow read cannot bring old numbers back;
 //  - identical requests in flight at the same time share one round trip.
 
-export const READ_ACTIONS = ['ping', 'bootstrap', 'listTransactions', 'getTransaction', 'getSummary', 'suggestMisc', 'listInvestmentValues', 'getBackupStatus'];
+export const READ_ACTIONS = ['ping', 'bootstrap', 'listTransactions', 'getTransaction', 'getSummary', 'getBudgets', 'suggestMisc', 'listInvestmentValues', 'getBackupStatus'];
 
 /** Budget and Settings are forms: they use the copy of the account and category lists up to this age instead of re-fetching it. */
 export const FORM_MAX_AGE_MS = 5 * 60 * 1000;

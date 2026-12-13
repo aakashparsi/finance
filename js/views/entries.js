@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, append } from '../dom.js';
 import { icon } from '../icons.js';
 import * as calc from '../calc.js';
 import { buildEdit } from '../form-model.js';
@@ -8,7 +8,7 @@ import { monthNav, loading, opt, field, accountOptions, categoryOptions, openMon
 
 export async function viewEntries(el, alive) {
   const F = S.filters;
-  el.append(monthNav(app.render), readOnlyNote(S.month));
+  append(el, [monthNav(app.render), readOnlyNote(S.month)]);
   let rows = [];
 
   const search = h('input', { type: 'search', placeholder: 'Search notes', value: F.search, 'aria-label': 'Search notes',
@@ -108,13 +108,14 @@ function deleteButton(close, id, label, month) {
 
 function openTransfer(item) {
   openSheet('Transfer', (body, close) => {
-    body.append(
+    const locked = readOnlyNote(item.budget_month);
+    append(body, [
       h('p', null, `${calc.inr(item.amount)} from ${item.from} to ${item.to}`),
       h('p', { class: 'muted small' }, `${calc.dateLabel(item.date)} · counts toward ${calc.monthLabel(item.budget_month)}` + (item.description ? ` · ${item.description}` : '')),
       h('p', { class: 'muted small' }, 'To change a transfer, delete it and add it again. Both sides are removed together.'),
-      readOnlyNote(item.budget_month),
+      locked,
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Close'),
-        readOnlyNote(item.budget_month) ? null : deleteButton(close, item.id, 'transfer', item.budget_month)));
+        locked ? null : deleteButton(close, item.id, 'transfer', item.budget_month))]);
   });
 }
 
@@ -156,12 +157,12 @@ function openEdit(row) {
       [amount, date, month, direction, account, category, desc, status].forEach((x) => { x.disabled = true; });
       save.disabled = true;
     }
-    body.append(
+    append(body, [
       locked,
       field('Amount', amount, 'You can type a sum like 1500+200', 'amount'),
       h('div', { class: 'row2' }, field('Date', date), field('Counts toward', month)),
       h('div', { class: 'row2' }, field('Money', direction), field('Account', account)),
       field('Category', category), field('Note', desc), field('Review status', status), error,
-      h('div', { class: 'actions' }, save, locked ? null : deleteButton(close, row.id, 'entry', row.budget_month)));
+      h('div', { class: 'actions' }, save, locked ? null : deleteButton(close, row.id, 'entry', row.budget_month))]);
   });
 }
