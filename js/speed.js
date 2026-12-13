@@ -2,6 +2,8 @@
 // A record is { action, ms, attempts, ok, timing } where ms is the browser's round trip and timing is what the server reported
 // (see doPost in Code.gs: total_ms is time inside the script; the rest of ms is Apps Script start-up, redirects and the network).
 
+import { INVEST_CATEGORIES } from './kpi.js';
+
 export const ACTION_LABELS = {
   ping: 'Ping (no data)', bootstrap: 'Accounts, categories, budgets', getSummary: 'Summary, one month', listTransactions: 'Entries',
   getBackupStatus: 'Backup status', suggestMisc: 'Suggest Misc', listInvestmentValues: 'Investment values'
@@ -14,7 +16,7 @@ export function checkCalls(month) {
     { label: 'Accounts, categories, budgets', action: 'bootstrap', params: {} },
     { label: 'Summary, one month', action: 'getSummary', params: { budget_month: month } },
     { label: 'Entries, one month', action: 'listTransactions', params: { budget_month: month, limit: 1000 } },
-    { label: 'All entries (what Invest loads)', action: 'listTransactions', params: { limit: 5000 } }
+    { label: 'Investment entries (what Invest loads)', action: 'listTransactions', params: { categories: INVEST_CATEGORIES, limit: 5000 } }
   ];
 }
 

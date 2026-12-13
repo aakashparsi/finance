@@ -11,6 +11,8 @@
 
 export const KPI_CLASSES = ['IND Stocks', 'US Stocks', 'Mutual Funds', 'RD', 'NPS', 'Crypto'];
 export const CATEGORY_CLASS = { 'Stocks': 'IND Stocks', 'US Stocks': 'US Stocks', "MF's": 'Mutual Funds', 'RD': 'RD', 'NPS': 'NPS', 'Crypto': 'Crypto' };
+/** The only categories the Invest screen reads, so it asks the server for these rows instead of every entry. */
+export const INVEST_CATEGORIES = Object.keys(CATEGORY_CLASS);
 const LEGACY_STOCKS = 'Stocks (IND+US)';   // the old tab's combined class before Mar 2025
 const MS_DAY = 86400000;
 const MIN_DAYS_FOR_ANNUAL = 60;

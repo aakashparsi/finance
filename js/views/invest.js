@@ -6,7 +6,8 @@ import { S, app } from '../state.js';
 import { loading, opt, field, openSheet, busy, attempt, toast } from '../ui.js';
 import { sameData } from '../store.js';
 
-const ALL = { limit: 5000 };
+// Only investment-category rows: the screen ignores every other entry, and a long history of spending must not slow it or hit the row cap.
+const ALL = { categories: kpi.INVEST_CATEGORIES, limit: 5000 };
 const asOfParams = (boot) => { const m = kpi.asOfMonthOf(boot.investment_values); return m ? { budget_month: m } : null; };
 
 /**
