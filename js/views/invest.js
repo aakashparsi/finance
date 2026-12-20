@@ -5,6 +5,7 @@ import { buildInvestmentValues } from '../form-model.js';
 import { S, app } from '../state.js';
 import { loading, opt, field, openSheet, busy, attempt, toast } from '../ui.js';
 import { sameData } from '../store.js';
+import { portfolioChart } from './portfolio-chart.js';
 
 // The investment types follow the Investment group in Settings > Categories (kpi.investTypes), so a type added there shows up here.
 const typesOf = (boot) => kpi.investTypes(boot && boot.categories, boot && boot.investment_values);
@@ -78,7 +79,7 @@ export async function viewInvest(el, alive) {
     try { if (k && summary) advance = kpi.advanceBalances(summary.accounts); } catch (e) { /* optional */ }
   
     const out = [];
-    if (k) out.push(performanceHero(k));
+    if (k) out.push(performanceHero(k, kpi.portfolioSeries(all.transactions, boot.investment_values, k.asOf, types)));
     else out.push(h('section', { class: 'card hero' },
       h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(latest.month)}`),
       h('div', { class: 'hero-value num' }, latest.valueTotal === null ? '–' : calc.inr(latest.valueTotal)),
@@ -161,12 +162,13 @@ const perYear = (x) => (x === null ? '–' : `${signedPct(x)} a year`);   // non
 const tone = (n) => (n === null || Math.abs(n) < 0.005 ? '' : n > 0 ? 'in' : 'out');
 const fyLabel = (fyStart) => `FY${fyStart.slice(2, 4)}-${String(Number(fyStart.slice(0, 4)) + 1).slice(2)}`;
 
-function performanceHero(k) {
+function performanceHero(k, series) {
   const t = k.total;
   return h('section', { class: 'card hero' },
     h('div', { class: 'hero-label' }, `Portfolio · ${calc.monthLabel(k.asOf)}`),
     h('div', { class: 'hero-value num' }, rs(t.value)),
     h('span', { class: `chip ${t.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${signedPct(t.gainPct)} on ${rs(t.invested)} invested`),
+    portfolioChart(series),
     h('p', { class: 'muted small' }, 'Invested comes from your dated entries, net of money taken out. Values are what you type at month end.'));
 }
 

@@ -237,6 +237,57 @@ export function computeKpis(txns, values, opts) {
   return { asOf, fyStart, classes, total, byFy: fyHistory(allFlows, series, asOf, asOfDate, fyStart, types.classes), notValued: missing };
 }
 
+// ----------------------------------------------------------------------------- portfolio over time (open item 26)
+/**
+ * One point per month that has any month-end value typed, up to `asOf`: {month, value, putIn, gain, gainPct}.
+ * value = each type's latest typed value (the owner's rule: a value is carried until a value is typed again, and is 0 only once 0 is
+ * typed, as for Crypto after its sale; so the last point is the Portfolio figure even while a month is only partly typed);
+ * putIn = net money put in up to that month's end, from every dated entry (a month with no entries adds nothing).
+ * A type joins BOTH sums from the first month it has a value typed: RD held money from 2022 but was first valued in Mar 2024, and
+ * counting its money without its value would draw a loss that never happened. IND and US Stocks join with the old combined
+ * 'Stocks (IND+US)' value, which stands for both until they were typed apart (Mar 2025).
+ */
+export function portfolioSeries(txns, values, asOf, types = DEFAULT_TYPES) {
+  if (!asOf) return [];
+  const STOCKS = ['IND Stocks', 'US Stocks', LEGACY_STOCKS];
+  const typed = new Map(), first = {};
+  values.forEach((v) => {
+    const c = v['class'], m = v.budget_month;
+    if ((!types.classes.includes(c) && c !== LEGACY_STOCKS) || m > asOf) return;
+    if (!typed.has(m)) typed.set(m, new Map());
+    typed.get(m).set(c, Number(v.current_value));
+    if (!first[c] || m < first[c]) first[c] = m;
+  });
+  const stocksFrom = STOCKS.map((c) => first[c]).filter(Boolean).sort()[0];
+  const joins = (c) => (STOCKS.includes(c) ? stocksFrom : first[c]);
+  const splitFrom = ['IND Stocks', 'US Stocks'].map((c) => first[c]).filter(Boolean).sort()[0];
+  const flows = investmentFlows(txns, monthEnd(asOf), types);
+  const last = {};
+  return [...typed.keys()].sort().map((month) => {
+    const row = typed.get(month), end = monthEnd(month);
+    row.forEach((v, c) => { last[c] = v; });
+    let value = 0, putIn = 0;
+    types.classes.forEach((c) => {
+      const from = joins(c);
+      if (!from || month < from) return;
+      value += last[c] || 0;
+      for (const f of flows[c]) { if (f.date > end) break; putIn += f.amount; }
+    });
+    // the old combined value stands for IND and US until they were first typed apart
+    if (!(splitFrom && month >= splitFrom)) value += last[LEGACY_STOCKS] || 0;
+    value = Math.round(value * 100) / 100; putIn = Math.round(putIn * 100) / 100;
+    return { month, value, putIn, gain: Math.round((value - putIn) * 100) / 100, gainPct: putIn > 0 ? (value - putIn) / putIn : null };
+  });
+}
+
+/** The points of one period of the switch: the last 6 or 12 calendar months up to the last point, or all. */
+export function seriesWindow(series, range) {
+  if (!series.length || range === 'all') return series;
+  const last = series[series.length - 1].month;
+  const from = shiftMonth(last, range === '1y' ? -11 : -5);
+  return series.filter((p) => p.month >= from);
+}
+
 /** Earnings for every financial year whose opening values cover every class that held money (otherwise the year would be nonsense). */
 export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart, classes = KPI_CLASSES) {
   if (!allFlows.length) return [];
