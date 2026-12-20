@@ -31,27 +31,36 @@ const percent = (x) => `${Math.round(x * 100)}%`;
 const investmentValues = () => (S.boot && S.boot.investment_values) || [];
 // chip class and wording per budget-health level (see summary-model.js for how the level is decided)
 const LEVEL = { nobudget: ['info', 'No budget set'], over: ['bad', 'Over budget'], upcoming: ['info', 'Not started'], under: ['ok', 'Within budget'],
-  ahead: ['warn', 'Ahead of pace'], ontrack: ['ok', 'On track'] };
+  ahead: ['warn', 'Ahead of pace'], ontrack: ['ok', 'On track'], nopace: ['ok', 'Within budget so far'] };
+
+const paceLine = (hl) => `Everyday spending is ${percent(hl.everyday.usedPct)} of its budget with ${percent(hl.elapsedPct)} of the month gone. All spending: ${percent(hl.usedPct)} of the budget.`;
 
 function snapshot(s) {
-  const hl = model.health(s);
+  const hl = model.health(s, new Date(), model.everydayOf(S.boot && S.boot.settings));
   const [chipKind, chipText] = LEVEL[hl.level];
   const detail = {
     nobudget: () => 'Set this month\'s budget in the Budget tab.',
     over: () => `Spent ${calc.inr(hl.spent)} of ${calc.inr(hl.budget)} (${percent(hl.usedPct)} of the budget).`,
     upcoming: () => `Budget ${calc.inr(hl.budget)} for ${calc.monthLabel(s.budget_month)}.`,
     under: () => `Spent ${percent(hl.usedPct)} of the budget.`,
-    ahead: () => `Spent ${percent(hl.usedPct)} of the budget; ${percent(hl.elapsedPct)} of the month has passed.`,
-    ontrack: () => `Spent ${percent(hl.usedPct)} of the budget; ${percent(hl.elapsedPct)} of the month has passed.`
+    ahead: () => paceLine(hl),
+    ontrack: () => paceLine(hl),
+    nopace: () => `Spent ${percent(hl.usedPct)} of the budget. Tick your everyday categories under Settings > Everyday spending to get a pace check.`
   }[hl.level]();
-  const meterKind = hl.level === 'over' ? 'bad' : hl.level === 'ahead' ? 'warn' : '';
+  const meterKind = hl.level === 'over' ? 'bad' : '';
+  const eFill = hl.everyday ? Math.min(1, Math.max(0, hl.everyday.usedPct)) : 0;
   const fill = hl.usedPct === null ? 0 : Math.min(1, Math.max(0, hl.usedPct));
   return h('section', { class: 'card hero snap' },
     h('div', { class: 'top' }, h('div', { class: 'hero-label' }, 'Left to spend'), h('span', { class: `chip chip-${chipKind}` }, chipText)),
     h('div', { class: `big num ${hl.left < 0 ? 'out' : ''}` }, calc.inr(hl.left)),
     hl.usedPct === null ? null : h('div', { class: `meter ${meterKind}`, role: 'img', 'aria-label': `${percent(hl.usedPct)} of the budget spent` },
       h('div', { class: 'fill', style: `width:${(fill * 100).toFixed(1)}%` }),
-      hl.elapsedPct === null ? null : h('div', { class: 'tick', style: `left:${(hl.elapsedPct * 100).toFixed(1)}%`, title: 'Today' })),
+      ),
+    hl.everyday ? h('div', { class: 'pace' },
+      h('div', { class: 'pace-label' }, h('span', null, 'Everyday spending'), h('span', { class: 'num' }, `${calc.inr(hl.everyday.spent)} of ${calc.inr(hl.everyday.budget)}`)),
+      h('div', { class: `meter sm ${hl.level === 'ahead' ? 'warn' : ''}`, role: 'img', 'aria-label': `${percent(hl.everyday.usedPct)} of the everyday budget spent, ${percent(hl.elapsedPct)} of the month gone` },
+        h('div', { class: 'fill', style: `width:${(eFill * 100).toFixed(1)}%` }),
+        h('div', { class: 'tick', style: `left:${(hl.elapsedPct * 100).toFixed(1)}%`, title: 'Today' }))) : null,
     h('p', { class: 'detail' }, detail));
 }
 

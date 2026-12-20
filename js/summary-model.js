@@ -15,11 +15,12 @@ export function monthState(month, now = new Date()) {
 export const daysInMonth = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 
 /**
- * Budget health. level: nobudget | over | upcoming | under (a finished month within budget) | ahead | ontrack.
- * "Ahead of pace" compares the share of the budget used with the share of the month gone; the budget includes investments and
- * fixed bills paid early in the month, so this is a rough signal, not an alarm.
+ * Budget health. level: nobudget | over | upcoming | under (a finished month within budget) | ahead | ontrack | nopace.
+ * The pace is judged on the EVERYDAY categories the owner ticked in Settings only: the rest of the budget is investments and bills
+ * paid on fixed dates early in the month, which would make almost every month look "ahead" (open item 19). With none ticked there is
+ * no pace verdict (nopace). `everyday` is a list of category names.
  */
-export function health(s, now = new Date()) {
+export function health(s, now = new Date(), everyday = []) {
   const budget = s.totals.budget, spent = s.totals.spend;
   const left = Math.round((budget - spent) * 100) / 100;
   const usedPct = budget > EPS ? spent / budget : null;
@@ -30,7 +31,19 @@ export function health(s, now = new Date()) {
   if (state === 'future') return { ...base, level: 'upcoming' };
   if (state === 'past') return { ...base, level: 'under' };
   const elapsedPct = Math.min(1, now.getDate() / daysInMonth(s.budget_month));
-  return { ...base, elapsedPct, level: usedPct > elapsedPct + PACE_TOLERANCE ? 'ahead' : 'ontrack' };
+  const chosen = new Set(everyday), mine = s.categories.filter((c) => chosen.has(c.category));
+  const eBudget = mine.reduce((t, c) => t + c.budget, 0), eSpent = mine.reduce((t, c) => t + c.spend, 0);
+  if (!(eBudget > EPS)) return { ...base, elapsedPct, level: 'nopace' };
+  const eUsed = eSpent / eBudget;
+  return { ...base, elapsedPct, everyday: { budget: eBudget, spent: eSpent, usedPct: eUsed }, level: eUsed > elapsedPct + PACE_TOLERANCE ? 'ahead' : 'ontrack' };
+}
+
+/** The everyday categories saved in the settings (a JSON list under pace.everyday); anything unreadable means none. */
+export function everydayOf(settings) {
+  try {
+    const v = JSON.parse((settings && settings['pace.everyday']) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch (e) { return []; }
 }
 
 /** Where the month's money went: spend per budget group, and the biggest categories outside the investment group. */

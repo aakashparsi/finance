@@ -6,6 +6,7 @@ import { S, app } from '../state.js';
 import { loading, opt, field, busy, busyToggle, attempt, toast, openSheet } from '../ui.js';
 import * as years from '../years-model.js';
 import * as speed from '../speed.js';
+import * as paceModel from '../summary-model.js';
 import { FORM_MAX_AGE_MS } from '../store.js';
 
 const KINDS = ['bank', 'card', 'wallet', 'prepaid', 'person', 'other'];
@@ -93,9 +94,43 @@ export async function viewSettings(el, alive) {
   // The card is optional: an older server without backups just leaves it out.
   app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
 
-  holder.replaceChildren(appearance(), yearsCard(boot), speedCard(), accounts, cats, account);
+  holder.replaceChildren(appearance(), yearsCard(boot), everydayCard(boot), speedCard(), accounts, cats, account);
 }
 
+
+/**
+ * Everyday spending (open item 19). The Summary judges "ahead of pace" on the categories ticked here only, because investments, rent,
+ * EMI and insurance are paid on fixed dates early in the month. Each tick is saved at once, like the active switches below.
+ */
+function everydayCard(boot) {
+  const card = h('section', { class: 'card' }, h('h2', null, 'Everyday spending'),
+    h('p', { class: 'muted small' }, 'Tick the categories that vary day to day, such as food, fuel and shopping. The Summary checks your pace on these only. Leave out investments and bills paid on a fixed date.'));
+  boot.settings = boot.settings || {};
+  const chosen = new Set(paceModel.everydayOf(boot.settings));
+  const boxes = [];
+  const groups = [];
+  boot.categories.filter((c) => c.kind === 'spend' && c.group !== 'Investment' && (c.active || chosen.has(c.name))).sort((a, b) => a.sort_order - b.sort_order).forEach((c) => {
+    let g = groups.find((x) => x.name === c.group);
+    if (!g) { g = { name: c.group, items: [] }; groups.push(g); }
+    g.items.push(c);
+  });
+  groups.forEach((g) => {
+    card.append(h('div', { class: 'group-head' }, h('span', null, g.name)));
+    g.items.forEach((c) => {
+      const box = h('input', { type: 'checkbox', checked: chosen.has(c.name), 'aria-label': `${c.name} is everyday spending`, onchange: async (e) => {
+        const list = boxes.filter((b) => b.checked).map((b) => b.dataset.name);
+        const ok = await attempt(() => busyToggle(e.target, () => app.api.call('setEverydayCategories', { categories: list })));
+        if (ok === undefined) { e.target.checked = !e.target.checked; return; }
+        boot.settings['pace.everyday'] = JSON.stringify(ok.categories);
+        toast(ok.categories.length ? 'Saved: the Summary checks pace on these' : 'No everyday categories: the Summary shows no pace check');
+      } });
+      box.dataset.name = c.name;
+      boxes.push(box);
+      card.append(h('div', { class: 'kv' }, h('span', null, c.name), box));
+    });
+  });
+  return card;
+}
 
 const STATUS_WORDS = { open: 'Open', closed: 'Closed', notstarted: 'Not started' };
 
