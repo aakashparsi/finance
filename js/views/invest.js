@@ -65,7 +65,7 @@ export async function viewInvest(el, alive) {
     const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months);
     const latest = [...rows].reverse().find((r) => r.hasValues) || rows[rows.length - 1];
     const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
-    const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, k.asOf) : null;
+    const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, calc.currentMonth()) : null;
     let advance = [];
     // the advance is read for the same month as the values (the KPI as-of month), so RD and the advance are never from different dates
     try { if (k && summary) advance = kpi.advanceBalances(summary.accounts); } catch (e) { /* optional */ }
@@ -129,6 +129,23 @@ function openValues(boot, rows) {
 
 
 // ----------------------------------------------------------------------------- performance (see kpi.js for the definitions)
+/**
+ * Budget against money put in (kpi.budgetVsInvested), as a bar with a tick at 100%: the owner aims for 100% or more, so below it the
+ * bar is amber and says what is left to invest. Over 100% the bar is rescaled so the tick moves left and the overshoot shows.
+ */
+function budgetBar(b, span) {
+  if (!b || !(b.budgeted > 0)) return h('div', { class: 'kpi-sub' }, 'Budget vs invested: no budget set');
+  const pct = b.invested / b.budgeted, scale = Math.max(1, pct), short = b.gap >= 0.5;
+  const words = short ? `${rs(b.gap)} to invest` : b.gap <= -0.5 ? `${rs(-b.gap)} ahead` : 'on target';
+  return h('div', { class: 'budget-bar' },
+    h('div', { class: 'pace-label' }, h('span', null, 'Budget vs invested'), h('span', null, span)),
+    h('div', { class: `meter sm ${short ? 'warn' : ''}`, role: 'img', 'aria-label': `${Math.round(pct * 100)}% of the budget invested, ${words}` },
+      h('div', { class: 'fill', style: `width:${Math.max(0, Math.min(100, (pct / scale) * 100)).toFixed(1)}%` }),
+      h('div', { class: 'tick', style: `left:calc(${(100 / scale).toFixed(1)}% - 1px)` })),
+    h('div', { class: 'budget-foot' }, h('span', { class: 'num' }, `${rs(b.invested)} of ${rs(b.budgeted)}`),
+      h('span', { class: `num ${short ? 'short' : 'in'}` }, `${Math.round(pct * 100)}% · ${words}`)));
+}
+
 const rs = (n) => calc.inr(n === null ? null : Math.round(n));                       // whole rupees: paise are noise here
 const signed = (n) => calc.inr(n === null ? null : Math.round(n), { sign: true });
 const signedPct = (x, d = 1) => (x === null ? '–' : `${x > 0 ? '+' : ''}${calc.pct(x, d).replace('-', '−')}`);
@@ -152,6 +169,7 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
   const span = firstMonth ? `${ml(firstMonth)} – ${ml(k.asOf)}` : null;
   // The portfolio gain also holds what sold classes made, so it is not 'unrealized' like the per-class figure.
   const sold = k.classes.filter((c) => c.realised !== null).map((c) => c.cls);
+  const budgetSpan = budget ? `${ml(budget.from)} – ${ml(budget.to)}` : null;
 
   cards.push(h('section', { class: 'card' }, h('h2', null, 'Performance'),
     line('Total invested', rs(t.invested), '', span),
@@ -159,7 +177,7 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
     line('Total gain', `${signed(t.gain)} (${signedPct(t.gainPct)})`, tone(t.gain), `as of ${ml(k.asOf)}${sold.length ? `, incl. sold ${sold.join(', ')}` : ''}`),
     line('Gain XIRR', `${signedPct(t.xirr)} a year`, tone(t.xirr), span),
     line('Gain this year', `${signed(t.fy.earned)} (${signedPct(t.fy.pct)})`, tone(t.fy.earned), `${fyLabel(k.fyStart)} · ${ml(k.fyStart)} – ${ml(k.asOf)}`),
-    budget ? line('Budget used', `${Math.round(budget.pct * 100)}%`, '', `(${rs(budget.invested)} of ${rs(budget.budgeted)} this year)`) : null,
+    budget ? budgetBar(budget.total, budgetSpan) : null,
     h('p', { class: 'muted small' }, `As of ${asOfLabel}, the latest month you typed values for. Money put in after that is counted once you type the next values.`),
     k.notValued.length ? h('p', { class: 'chip chip-review' }, `No value typed yet for ${k.notValued.join(', ')}`) : null));
 
@@ -183,7 +201,8 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
       lead ? h('div', { class: 'kpi-sub' }, lead) : null,
       h('div', { class: 'stats' }, ...stats.filter(Boolean)),
       c.carried && c.value > 0 ? h('div', { class: 'kpi-sub' }, `Value is from ${calc.monthLabel(c.valueMonth)} (not typed since)`) : null,
-      rdNote(c));
+      rdNote(c),
+      closed || !budget ? null : budgetBar(budget.classes[c.cls], budgetSpan));
   };
   cards.push(h('section', { class: 'card' }, h('h2', null, 'By investment'),
     ...[...k.classes].sort((a, b) => b.value - a.value).map(classRow)));

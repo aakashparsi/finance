@@ -283,6 +283,10 @@ select { -webkit-appearance: none; appearance: none; background-image: var(--che
 .meter > .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--in); min-width: 4px; }
 .meter.warn > .fill { background: #e0a526; } .meter.bad > .fill { background: var(--out); }
 .meter.sm { height: 7px; margin-top: 6px; }
+.budget-bar { margin-top: 12px; }
+.budget-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12.5px; }
+.budget-foot .num { white-space: nowrap; }
+.budget-foot .short { color: var(--mid-fg); font-weight: 700; } .budget-foot .in { font-weight: 700; }
 .pace { margin-top: 14px; }
 .pace-label { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
 .meter > .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 2px; background: var(--text); opacity: .6; }

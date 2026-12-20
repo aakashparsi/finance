@@ -215,14 +215,28 @@ export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart) {
   return out;
 }
 
-/** Invested against the budget for the financial year so far. budgets: [{budget_month, category, amount}] */
-export function budgetVsInvested(txns, budgets, fyStart, asOf) {
-  const inRange = (m) => m >= fyStart && m <= asOf;
-  const budgeted = budgets.filter((b) => inRange(b.budget_month) && CATEGORY_CLASS[b.category] && b.category !== 'Crypto')
-    .reduce((s, b) => s + Number(b.amount), 0);
-  const invested = txns.filter((t) => !t.deleted && t.amount > 0 && inRange(t.budget_month) && CATEGORY_CLASS[t.category] && t.category !== 'Crypto')
-    .reduce((s, t) => s + (t.direction === 'Credit' ? -t.amount : t.amount), 0);
-  return budgeted > 0 ? { budgeted, invested, pct: invested / budgeted } : null;
+/**
+ * Budget against money put in, per class and in total, from the start of the financial year to `toMonth` (the current month,
+ * so this month's budget counts at once: the owner aims to invest 100% of it). Months follow budget_month, as on the Budget tab.
+ * Crypto is left out (sold). null when no investment budget is set. budgets: [{budget_month, category, amount}]
+ */
+export function budgetVsInvested(txns, budgets, fyStart, toMonth) {
+  const yearEnd = shiftMonth(fyStart, 11);
+  const to = toMonth < yearEnd ? toMonth : yearEnd;
+  const inRange = (m) => m >= fyStart && m <= to;
+  const by = {};
+  const slot = (cat) => (CATEGORY_CLASS[cat] && cat !== 'Crypto' ? (by[CATEGORY_CLASS[cat]] = by[CATEGORY_CLASS[cat]] || { budgeted: 0, invested: 0 }) : null);
+  budgets.forEach((b) => { const s = inRange(b.budget_month) && slot(b.category); if (s) s.budgeted += Number(b.amount) || 0; });
+  txns.forEach((t) => {
+    const s = !t.deleted && t.amount > 0 && inRange(t.budget_month) && slot(t.category);
+    if (s) s.invested += t.direction === 'Credit' ? -t.amount : t.amount;
+  });
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const done = (s) => ({ budgeted: r2(s.budgeted), invested: r2(s.invested), gap: r2(s.budgeted - s.invested), pct: s.budgeted > 0 ? s.invested / s.budgeted : null });
+  const classes = {};
+  Object.keys(by).forEach((c) => { classes[c] = done(by[c]); });
+  const total = done(Object.values(by).reduce((a, s) => ({ budgeted: a.budgeted + s.budgeted, invested: a.invested + s.invested }), { budgeted: 0, invested: 0 }));
+  return total.budgeted > 0 ? { from: fyStart, to, classes, total } : null;
 }
 
 /** Cash set aside in prepaid accounts (the Adv RD): shown next to RD, never counted as invested. summaryAccounts: [{name, kind, closing}] */
