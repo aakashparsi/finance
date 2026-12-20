@@ -147,13 +147,18 @@ function performanceHero(k) {
 function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 'October 2026'
   const t = k.total, cards = [];
   const line = (label, value, cls = '', hint) => h('div', { class: 'kv kv-perf' }, h('span', null, label, hint ? h('span', { class: 'kv-hint' }, hint) : null), h('span', { class: `num ${cls}` }, value));
+  const ml = calc.monthLabelShort;
+  const firstMonth = k.classes.map((c) => c.since).filter(Boolean).sort()[0];
+  const span = firstMonth ? `${ml(firstMonth)} – ${ml(k.asOf)}` : null;
+  // The portfolio gain also holds what sold classes made, so it is not 'unrealized' like the per-class figure.
+  const sold = k.classes.filter((c) => c.realised !== null).map((c) => c.cls);
 
   cards.push(h('section', { class: 'card' }, h('h2', null, 'Performance'),
-    line('Invested', rs(t.invested)),
-    line('Current value', rs(t.value)),
-    line('Total gain', `${signed(t.gain)} (${signedPct(t.gainPct)})`, tone(t.gain)),
-    line('Return per year', signedPct(t.xirr), tone(t.xirr), '(XIRR since you started)'),
-    line(`This year · ${fyLabel(k.fyStart)}`, `${signed(t.fy.earned)} (${signedPct(t.fy.pct)})`, tone(t.fy.earned)),
+    line('Total invested', rs(t.invested), '', span),
+    line('Current value', rs(t.value), '', `as of ${ml(k.asOf)}`),
+    line('Total gain', `${signed(t.gain)} (${signedPct(t.gainPct)})`, tone(t.gain), `as of ${ml(k.asOf)}${sold.length ? `, incl. sold ${sold.join(', ')}` : ''}`),
+    line('Gain XIRR', `${signedPct(t.xirr)} a year`, tone(t.xirr), span),
+    line('Gain this year', `${signed(t.fy.earned)} (${signedPct(t.fy.pct)})`, tone(t.fy.earned), `${fyLabel(k.fyStart)} · ${ml(k.fyStart)} – ${ml(k.asOf)}`),
     budget ? line('Budget used', `${Math.round(budget.pct * 100)}%`, '', `(${rs(budget.invested)} of ${rs(budget.budgeted)} this year)`) : null,
     h('p', { class: 'muted small' }, `As of ${asOfLabel}, the latest month you typed values for. Money put in after that is counted once you type the next values.`),
     k.notValued.length ? h('p', { class: 'chip chip-review' }, `No value typed yet for ${k.notValued.join(', ')}`) : null));
@@ -163,7 +168,6 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
     const adv = advance.reduce((s, a) => s + a.balance, 0);
     return h('div', { class: 'kpi-sub' }, `Advance set aside (${advance.map((a) => a.name).join(', ')}): ${rs(adv)}. RD/FD including it: ${rs(c.value + adv)} (both as of ${asOfLabel}). The advance counts as invested when each instalment is paid.`);
   };
-  const ml = calc.monthLabelShort;
   const stat = (label, value, cls = '', period = null) => h('div', { class: 'stat' }, h('span', { class: 'stat-l' }, label), h('span', { class: `stat-v ${cls}` }, value),
     period ? h('span', { class: 'stat-p' }, period) : null);
   const classRow = (c) => {
