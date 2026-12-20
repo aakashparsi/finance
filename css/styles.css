@@ -211,6 +211,11 @@ button, input, select { font: inherit; color: inherit; }
 .kpi-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .bar-track { height: 8px; background: var(--surface-2); border-radius: 999px; margin: 6px 0 2px; overflow: hidden; }
 .bar { height: 100%; border-radius: 999px; } .bar-in { background: var(--in); } .bar-out { background: var(--out); }
+/* By investment: labelled figures in two columns instead of one dotted sentence that wrapped in the middle of a phrase */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 8px; }
+.stat-l { display: block; font-size: 11.5px; color: var(--muted); }
+.stat-v { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-p { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .inv-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; }
 .inv-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-top: 8px; font-size: 12.5px; }
 .inv-classes div { background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }

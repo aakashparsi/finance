@@ -135,6 +135,8 @@ export function asOfMonthOf(values) {
 }
 
 // ----------------------------------------------------------------------------- the KPIs
+const ymOf = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+
 function oneClass({ cls, flows, series, asOf, asOfDate, fyStart }) {
   const invested = flows.reduce((s, f) => s + f.amount, 0);
   const v = valueAtOrBefore(series, cls, asOf);
@@ -148,6 +150,7 @@ function oneClass({ cls, flows, series, asOf, asOfDate, fyStart }) {
   const fy = modifiedDietz({ openValue: open ? open.value : 0, flows: fyFlows, endValue: value, start: monthEnd(openMonth), end: asOfDate });
   return {
     cls, hasAnything, invested, value, valueMonth: v ? v.month : null, carried: !!v && v.month < asOf,
+    since: flows.length ? ymOf(flows[0].date) : null, until: flows.length ? ymOf(flows[flows.length - 1].date) : null,   // first and last entry month (flows are sorted by date)
     gain: invested > 0 || value > 0 ? value - invested : null, gainPct: invested > 0 ? (value - invested) / invested : null,
     realised: invested < 0 && value === 0 ? -invested : null,     // a closed position: money back minus money in
     xirr: xirr(cfs), fy: { open: open ? open.value : 0, added: fy.added, earned: fy.earned, pct: fy.pct }

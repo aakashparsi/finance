@@ -163,15 +163,21 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
     const adv = advance.reduce((s, a) => s + a.balance, 0);
     return h('div', { class: 'kpi-sub' }, `Advance set aside (${advance.map((a) => a.name).join(', ')}): ${rs(adv)}. RD/FD including it: ${rs(c.value + adv)} (both as of ${asOfLabel}). The advance counts as invested when each instalment is paid.`);
   };
+  const ml = calc.monthLabelShort;
+  const stat = (label, value, cls = '', period = null) => h('div', { class: 'stat' }, h('span', { class: 'stat-l' }, label), h('span', { class: `stat-v ${cls}` }, value),
+    period ? h('span', { class: 'stat-p' }, period) : null);
   const classRow = (c) => {
     const closed = c.realised !== null;
-    const bits = closed
-      ? [`Sold · gain made ${signed(c.realised)}`, c.xirr === null ? null : `${signedPct(c.xirr)} a year`]
-      : [`Invested ${rs(c.invested)}`, `Gain ${signed(c.gain)} (${signedPct(c.gainPct)})`, `${signedPct(c.xirr)} a year`,
-        `This year ${signed(c.fy.earned)} (${signedPct(c.fy.pct)})`, c.share === null ? null : `${Math.round(c.share * 100)}% of portfolio`];
+    const span = c.since ? `${ml(c.since)} – ${ml(closed ? c.until : k.asOf)}` : null;     // a sold class ends at its last entry, an open one at the month the values go up to
+    const stats = closed
+      ? [stat('Gain made', signed(c.realised), tone(c.realised), span), c.xirr === null ? null : stat('Gain XIRR', `${signedPct(c.xirr)} a year`, tone(c.xirr), span)]
+      : [stat('Total invested', rs(c.invested), '', span), stat('Total unrealized gain', `${signed(c.gain)} (${signedPct(c.gainPct)})`, tone(c.gain), `as of ${ml(k.asOf)}`),
+        stat('Gain XIRR', `${signedPct(c.xirr)} a year`, tone(c.xirr), span), stat('Gain this year', `${signed(c.fy.earned)} (${signedPct(c.fy.pct)})`, tone(c.fy.earned), `${ml(k.fyStart)} – ${ml(k.asOf)}`)];
+    const lead = closed ? 'Sold' : (c.share === null ? null : `${Math.round(c.share * 100)}% of portfolio`);
     return h('div', { class: 'kpi-row' },
       h('div', { class: 'inv-top' }, h('span', null, c.cls), h('span', { class: 'num' }, closed ? '–' : rs(c.value))),
-      h('div', { class: 'kpi-sub' }, bits.filter(Boolean).join(' · ')),
+      lead ? h('div', { class: 'kpi-sub' }, lead) : null,
+      h('div', { class: 'stats' }, ...stats.filter(Boolean)),
       c.carried && c.value > 0 ? h('div', { class: 'kpi-sub' }, `Value is from ${calc.monthLabel(c.valueMonth)} (not typed since)`) : null,
       rdNote(c));
   };
