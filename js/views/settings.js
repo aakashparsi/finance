@@ -18,14 +18,14 @@ export async function viewSettings(el, alive) {
   if (!alive()) return;
   const boot = S.boot;
 
-  const accounts = h('section', { class: 'card' }, h('h2', null, 'Accounts'));
-  boot.accounts.forEach((a) => {
+  // Accounts in use first; switched-off ones wait in their own fold, so the list shows only what is used (open item 20).
+  const acctRow = (a) => {
     const active = h('input', { type: 'checkbox', checked: a.active, 'aria-label': `${a.name} is active`, onchange: async (e) => {
       const ok = await attempt(() => busyToggle(e.target, () => app.api.call('upsertAccount', { ...a, active: e.target.checked })));
       if (ok === undefined) e.target.checked = !e.target.checked; else { a.active = e.target.checked; toast(`${a.name} ${a.active ? 'is active' : 'is hidden from new entries'}`); }
     } });
-    accounts.append(h('div', { class: 'kv' }, h('span', null, a.name, h('span', { class: 'muted small' }, ` · ${a.kind} · opening ${calc.inr(a.opening_balance)}`)), active));
-  });
+    return h('div', { class: 'kv' }, h('span', null, a.name, h('span', { class: 'muted small' }, ` · ${a.kind} · opening ${calc.inr(a.opening_balance)}`)), active);
+  };
   const nName = h('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Axis Bank' });
   const nKind = h('select', { value: 'bank' }, KINDS.map((k) => opt(k, k)));
   const nOpen = h('input', { type: 'text', inputMode: 'decimal', placeholder: '0' });
@@ -35,29 +35,50 @@ export async function viewSettings(el, alive) {
     const ok = await attempt(() => busy(addAcct, () => app.api.call('upsertAccount', { name: nName.value, kind: nKind.value, opening_balance: opening })));
     if (ok !== undefined) { toast('Account added'); app.render(); }
   } }, 'Add account');
-  accounts.append(h('h2', { class: 'card-title' }, 'Add an account'), field('Name', nName),
-    h('div', { class: 'row2' }, field('Type', nKind), field('Opening balance', nOpen, 'Positive = they owe you, negative = you owe them')), addAcct);
+  const accOn = boot.accounts.filter((a) => a.active), accOff = boot.accounts.filter((a) => !a.active);
+  const accounts = settingsFold('accounts', 'Accounts', `${accOn.length} active`,
+    accOn.map(acctRow),
+    inactiveFold(accOff.map(acctRow)),
+    subFold('Add an account', field('Name', nName),
+      h('div', { class: 'row2' }, field('Type', nKind), field('Opening balance', nOpen, 'Positive = they owe you, negative = you owe them')), addAcct));
 
-  const cats = h('section', { class: 'card' }, h('h2', null, 'Categories'));
+  // Categories, with the Everyday tick (open item 19) as a second switch on each row, so each category is listed once.
+  boot.settings = boot.settings || {};
+  const chosen = new Set(paceModel.everydayOf(boot.settings));
+  const boxes = [];
+  const catMeta = h('span', null);
+  const showCatMeta = () => { catMeta.textContent = `${boot.categories.filter((c) => c.active).length} active · ${chosen.size} everyday`; };
+  const catRow = (c) => {
+    const active = h('input', { type: 'checkbox', checked: c.active, 'aria-label': `${c.name} is active`, onchange: async (e) => {
+      const ok = await attempt(() => busyToggle(e.target, () => app.api.call('upsertCategory', { ...c, active: e.target.checked })));
+      if (ok === undefined) e.target.checked = !e.target.checked; else { c.active = e.target.checked; showCatMeta(); }
+    } });
+    let every = h('span');
+    if (c.kind === 'spend' && c.group !== 'Investment') {           // investments and income never count toward the pace
+      every = h('input', { type: 'checkbox', checked: chosen.has(c.name), 'aria-label': `${c.name} is everyday spending`, onchange: async (e) => {
+        const list = boxes.filter((b) => b.checked).map((b) => b.dataset.name);
+        const ok = await attempt(() => busyToggle(e.target, () => app.api.call('setEverydayCategories', { categories: list })));
+        if (ok === undefined) { e.target.checked = !e.target.checked; return; }
+        boot.settings['pace.everyday'] = JSON.stringify(ok.categories);
+        chosen.clear(); ok.categories.forEach((n) => chosen.add(n)); showCatMeta();
+        toast(ok.categories.length ? 'Saved: the Summary checks pace on these' : 'No everyday categories: the Summary shows no pace check');
+      } });
+      every.dataset.name = c.name;
+      boxes.push(every);
+    }
+    return h('div', { class: 'cat-row' }, h('span', null, c.name, h('span', { class: 'muted small' }, c.kind === 'income' ? ' · income' : '')), every, active);
+  };
+  const sorted = boot.categories.slice().sort((a, b) => a.sort_order - b.sort_order);
   const groups = [];
-  boot.categories.slice().sort((a, b) => a.sort_order - b.sort_order).forEach((c) => {
+  sorted.filter((c) => c.active).forEach((c) => {
     let g = groups.find((x) => x.name === c.group);
     if (!g) { g = { name: c.group, items: [] }; groups.push(g); }
     g.items.push(c);
   });
-  groups.forEach((g) => {
-    cats.append(h('div', { class: 'group-head' }, h('span', null, g.name)));
-    g.items.forEach((c) => {
-      const active = h('input', { type: 'checkbox', checked: c.active, 'aria-label': `${c.name} is active`, onchange: async (e) => {
-        const ok = await attempt(() => busyToggle(e.target, () => app.api.call('upsertCategory', { ...c, active: e.target.checked })));
-        if (ok === undefined) e.target.checked = !e.target.checked; else c.active = e.target.checked;
-      } });
-      cats.append(h('div', { class: 'kv' }, h('span', null, c.name, h('span', { class: 'muted small' }, c.kind === 'income' ? ' · income' : '')), active));
-    });
-  });
   const cName = h('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Gifts' });
   const cType = h('select', null, opt('spend', 'Spending (counts against a budget)'), opt('income', 'Income (e.g. Salary, Dividends, Rewards)'));
-  const cGroup = h('select', { value: 'Wants' }, groups.filter((g) => g.name !== 'Income').map((g) => opt(g.name, g.name)));
+  const allGroups = [...new Set(sorted.map((c) => c.group))].filter((g) => g !== 'Income');
+  const cGroup = h('select', { value: 'Wants' }, allGroups.map((g) => opt(g, g)));
   const groupField = field('Group', cGroup);
   cType.addEventListener('change', () => { groupField.hidden = cType.value === 'income'; });
   const addCat = h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -66,7 +87,13 @@ export async function viewSettings(el, alive) {
     const ok = await attempt(() => busy(addCat, () => app.api.call('upsertCategory', r.params)));
     if (ok !== undefined) { toast('Category added'); app.render(); }
   } }, 'Add category');
-  cats.append(h('h2', { class: 'card-title' }, 'Add a category'), field('Name', cName), field('Type', cType, 'Income types are never counted as spending.'), groupField, addCat);
+  showCatMeta();
+  const cats = settingsFold('categories', 'Categories', catMeta,
+    h('p', { class: 'muted small' }, 'Everyday: the Summary checks your pace on these only, so tick what varies day to day (food, fuel, shopping) and leave out bills paid on a fixed date. Active: offered when you add entries.'),
+    h('div', { class: 'cat-row cat-head' }, h('span', null), h('span', null, 'Everyday'), h('span', null, 'Active')),
+    groups.map((g) => [h('div', { class: 'group-head' }, h('span', null, g.name)), g.items.map(catRow)]),
+    inactiveFold(sorted.filter((c) => !c.active).map(catRow)),
+    subFold('Add a category', field('Name', cName), field('Type', cType, 'Income types are never counted as spending.'), groupField, addCat));
 
   const account = h('section', { class: 'card' }, h('h2', null, 'This device'),
     h('div', { class: 'kv' }, h('span', null, 'Signed in as'), h('span', { class: 'muted' }, app.auth.email || 'unknown')),
@@ -80,11 +107,15 @@ export async function viewSettings(el, alive) {
     } }, 'Sign out on all devices')));
   if (app.auth.dev) account.append(h('p', { class: 'muted small' }, 'Local test mode: data lives in memory and resets when the dev server restarts.'));
 
-  const backup = h('section', { class: 'card' }, h('h2', null, 'Backups'));
+  const backupMeta = h('span', null);
+  const backupBody = h('div');
+  const backup = settingsFold('backups', 'Backups', backupMeta, backupBody);
   const showBackup = (st) => {
     const hl = calc.backupHealth(st);
-    backup.replaceChildren(h('h2', null, 'Backups'),
-      h('div', { class: 'kv' }, h('span', null, hl.headline), h('span', { class: `pill center ${hl.level === 'ok' ? 'good' : hl.level === 'warn' ? 'mid' : 'over'}` }, hl.level === 'ok' ? 'OK' : hl.level === 'warn' ? 'Check' : 'Act')),
+    const word = hl.level === 'ok' ? 'OK' : hl.level === 'warn' ? 'Check' : 'Act';
+    backupMeta.textContent = word;
+    backupBody.replaceChildren(
+      h('div', { class: 'kv' }, h('span', null, hl.headline), h('span', { class: `pill center ${hl.level === 'ok' ? 'good' : hl.level === 'warn' ? 'mid' : 'over'}` }, word)),
       ...hl.lines.map((l) => h('p', { class: 'muted small' }, l)),
       h('button', { class: 'btn', type: 'button', onclick: async (e) => {
         const next = await attempt(() => busy(e.currentTarget, () => app.api.call('backupNow'), 'Backing up…'));
@@ -94,43 +125,38 @@ export async function viewSettings(el, alive) {
   // The card is optional: an older server without backups just leaves it out.
   app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
 
-  holder.replaceChildren(appearance(), yearsCard(boot), everydayCard(boot), speedCard(), accounts, cats, account);
+  // Appearance and This device stay open; everything else is folded (open item 20, owner's choice).
+  const openYears = years.yearsOf(boot).filter((y) => y.status === 'open').map((y) => y.fy);
+  holder.replaceChildren(appearance(), accounts, cats, toFold(yearsCard(boot), 'years', openYears.length ? `${openYears.join(', ')} open` : ''),
+    toFold(speedCard(), 'speed', ''), account);
 }
 
-
-/**
- * Everyday spending (open item 19). The Summary judges "ahead of pace" on the categories ticked here only, because investments, rent,
- * EMI and insurance are paid on fixed dates early in the month. Each tick is saved at once, like the active switches below.
- */
-function everydayCard(boot) {
-  const card = h('section', { class: 'card' }, h('h2', null, 'Everyday spending'),
-    h('p', { class: 'muted small' }, 'Tick the categories that vary day to day, such as food, fuel and shopping. The Summary checks your pace on these only. Leave out investments and bills paid on a fixed date.'));
-  boot.settings = boot.settings || {};
-  const chosen = new Set(paceModel.everydayOf(boot.settings));
-  const boxes = [];
-  const groups = [];
-  boot.categories.filter((c) => c.kind === 'spend' && c.group !== 'Investment' && (c.active || chosen.has(c.name))).sort((a, b) => a.sort_order - b.sort_order).forEach((c) => {
-    let g = groups.find((x) => x.name === c.group);
-    if (!g) { g = { name: c.group, items: [] }; groups.push(g); }
-    g.items.push(c);
-  });
-  groups.forEach((g) => {
-    card.append(h('div', { class: 'group-head' }, h('span', null, g.name)));
-    g.items.forEach((c) => {
-      const box = h('input', { type: 'checkbox', checked: chosen.has(c.name), 'aria-label': `${c.name} is everyday spending`, onchange: async (e) => {
-        const list = boxes.filter((b) => b.checked).map((b) => b.dataset.name);
-        const ok = await attempt(() => busyToggle(e.target, () => app.api.call('setEverydayCategories', { categories: list })));
-        if (ok === undefined) { e.target.checked = !e.target.checked; return; }
-        boot.settings['pace.everyday'] = JSON.stringify(ok.categories);
-        toast(ok.categories.length ? 'Saved: the Summary checks pace on these' : 'No everyday categories: the Summary shows no pace check');
-      } });
-      box.dataset.name = c.name;
-      boxes.push(box);
-      card.append(h('div', { class: 'kv' }, h('span', null, c.name), box));
-    });
-  });
-  return card;
+/** A card that folds away, closed until opened; whether it is open is remembered while the app stays open. */
+function settingsFold(key, title, meta, ...body) {
+  const d = h('details', { class: 'card fold' },
+    h('summary', null, h('span', { class: 't' }, title), h('span', { class: 'm' }, meta, icon('chevron-down', 18))),
+    h('div', { class: 'body' }, body));
+  d.open = !!S.open['settings:' + key];
+  d.addEventListener('toggle', () => { S.open['settings:' + key] = d.open; });
+  return d;
 }
+
+/** The same fold around a card built as a plain section: its first child (the h2) becomes the title. */
+function toFold(section, key, meta) {
+  const kids = [...section.childNodes];
+  return settingsFold(key, kids.shift().textContent, meta, kids);
+}
+
+/** A small fold inside a card (the Add forms, the switched-off items). */
+function subFold(title, ...body) {
+  return h('details', { class: 'sub-fold' }, h('summary', null, title, icon('chevron-down', 16)), h('div', { class: 'sub-body' }, body));
+}
+
+function inactiveFold(rows) {
+  if (!rows.length) return null;
+  return subFold(`Inactive (${rows.length})`, h('p', { class: 'muted small' }, 'Switched off: hidden when you add entries, kept for past entries. Switch one on to use it again.'), rows);
+}
+
 
 const STATUS_WORDS = { open: 'Open', closed: 'Closed', notstarted: 'Not started' };
 

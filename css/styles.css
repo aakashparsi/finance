@@ -316,6 +316,16 @@ details.fold > summary .icon { transition: transform .18s; }
 details.fold[open] > summary .icon { transform: rotate(180deg); }
 details.fold > .body { padding: 0 16px 16px; }
 details.fold[open] > summary { padding-bottom: 8px; }
+/* Settings: categories with two switches, and small folds inside a card (open item 20) */
+.cat-row { display: grid; grid-template-columns: 1fr 64px 52px; align-items: center; gap: 8px; padding: 6px 0; }
+.cat-row > input { justify-self: center; }
+.cat-head { padding: 2px 0 0; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.cat-head > span { text-align: center; } .cat-head > span:first-child { text-align: left; }
+details.sub-fold { margin-top: 12px; border-top: 1px solid var(--line); }
+details.sub-fold > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 4px; font-weight: 700; cursor: pointer; min-height: 44px; }
+details.sub-fold > summary::-webkit-details-marker { display: none; }
+details.sub-fold > summary .icon { transition: transform .18s; }
+details.sub-fold[open] > summary .icon { transform: rotate(180deg); }
 .settled { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
 .settled summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 0; min-height: 36px; }
 .settled summary::-webkit-details-marker { display: none; }

@@ -45,7 +45,7 @@ function snapshot(s) {
     under: () => `Spent ${percent(hl.usedPct)} of the budget.`,
     ahead: () => paceLine(hl),
     ontrack: () => paceLine(hl),
-    nopace: () => `Spent ${percent(hl.usedPct)} of the budget. Tick your everyday categories under Settings > Everyday spending to get a pace check.`
+    nopace: () => `Spent ${percent(hl.usedPct)} of the budget. Tick your everyday categories under Settings > Categories to get a pace check.`
   }[hl.level]();
   const meterKind = hl.level === 'over' ? 'bad' : '';
   const eFill = hl.everyday ? Math.min(1, Math.max(0, hl.everyday.usedPct)) : 0;
