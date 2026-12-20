@@ -14,6 +14,28 @@ export const CATEGORY_CLASS = { 'Stocks': 'IND Stocks', 'US Stocks': 'US Stocks'
 /** The only categories the Invest screen reads, so it asks the server for these rows instead of every entry. */
 export const INVEST_CATEGORIES = Object.keys(CATEGORY_CLASS);
 const LEGACY_STOCKS = 'Stocks (IND+US)';   // the old tab's combined class before Mar 2025
+/** The six types the screen knew before it followed the Investment group; also what tests and the speed check use. */
+export const DEFAULT_TYPES = { classes: KPI_CLASSES, classOf: CATEGORY_CLASS, categories: INVEST_CATEGORIES };
+// Two categories have always had their values typed under another name.
+const CLASS_NAME = { 'Stocks': 'IND Stocks', "MF's": 'Mutual Funds' };
+
+/**
+ * The investment types (open item 25): every category in the Investment group that is switched on or has a month-end value, so
+ * a category the owner adds there (Silver, Land) becomes a type. A switched-off one that was never valued (Gold) stays out, as
+ * decided when the history was imported. The six known types keep their order; new ones follow in category order.
+ */
+export function investTypes(categories, values) {
+  if (!categories) return DEFAULT_TYPES;
+  const valued = new Set((values || []).map((v) => v['class']));
+  const classOf = {};
+  categories.filter((c) => c.group === 'Investment').sort((a, b) => a.sort_order - b.sort_order).forEach((c) => {
+    const cls = CLASS_NAME[c.name] || c.name;
+    if (c.active || valued.has(cls)) classOf[c.name] = cls;
+  });
+  const rank = (c) => (KPI_CLASSES.includes(c) ? KPI_CLASSES.indexOf(c) : KPI_CLASSES.length);
+  const classes = [...new Set(Object.values(classOf))].map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  return { classes, classOf, categories: Object.keys(classOf).sort() };
+}
 const MS_DAY = 86400000;
 const MIN_DAYS_FOR_ANNUAL = 60;
 
@@ -88,9 +110,9 @@ export function valueAtOrBefore(series, cls, month) {
 }
 
 /** The newest month (at or before `month`) for which any current class has a typed value: the "as of" of a total. */
-export function latestValueMonth(series, month) {
+export function latestValueMonth(series, month, classes = KPI_CLASSES) {
   let latest = null;
-  [...KPI_CLASSES, LEGACY_STOCKS].forEach((cls) => {
+  [...classes, LEGACY_STOCKS].forEach((cls) => {
     const v = valueAtOrBefore(series, cls, month);
     if (v && (!latest || v.month > latest)) latest = v.month;
   });
@@ -98,9 +120,9 @@ export function latestValueMonth(series, month) {
 }
 
 /** Total value at a month, summing the classes once: the old combined Stocks class only counts when no IND/US value exists yet. */
-export function totalValueAt(series, month) {
+export function totalValueAt(series, month, classes = KPI_CLASSES) {
   let total = 0, any = false;
-  for (const cls of KPI_CLASSES) {
+  for (const cls of classes) {
     const v = valueAtOrBefore(series, cls, month);
     if (v) { total += v.value; any = true; }
   }
@@ -113,24 +135,24 @@ export function totalValueAt(series, month) {
 }
 
 /** Dated money in (+) and out (-) per class, up to `asOfDate`. Deleted rows, zero amounts and other categories are ignored. */
-export function investmentFlows(txns, asOfDate) {
-  const out = Object.fromEntries(KPI_CLASSES.map((c) => [c, []]));
+export function investmentFlows(txns, asOfDate, types = DEFAULT_TYPES) {
+  const out = Object.fromEntries(types.classes.map((c) => [c, []]));
   txns.forEach((t) => {
     if (t.deleted) return;
-    const cls = CATEGORY_CLASS[t.category];
+    const cls = types.classOf[t.category];
     if (!cls || !(t.amount > 0)) return;
     const date = effectiveDate(t);
     if (date > asOfDate) return;
     out[cls].push({ date, amount: t.direction === 'Credit' ? -t.amount : t.amount, month: t.budget_month, cls });
   });
-  KPI_CLASSES.forEach((c) => out[c].sort((a, b) => a.date - b.date));
+  types.classes.forEach((c) => out[c].sort((a, b) => a.date - b.date));
   return out;
 }
 
 /** The latest month that has a typed value for one of the current classes. */
-export function asOfMonthOf(values) {
+export function asOfMonthOf(values, types = DEFAULT_TYPES) {
   let m = null;
-  values.forEach((v) => { if (KPI_CLASSES.includes(v['class']) && (!m || v.budget_month > m)) m = v.budget_month; });
+  values.forEach((v) => { if (types.classes.includes(v['class']) && (!m || v.budget_month > m)) m = v.budget_month; });
   return m;
 }
 
@@ -157,34 +179,66 @@ function oneClass({ cls, flows, series, asOf, asOfDate, fyStart }) {
   };
 }
 
-/** Everything the screen shows. opts: { fyStart: 'yyyy-MM', asOf?: 'yyyy-MM' } */
+/**
+ * The month a type was last emptied, if it was bought again afterwards (open item 25): a month-end value of 0 typed after money went in,
+ * or a sale that brought back at least everything put in with no value above 0 typed that month. null when the type was never emptied
+ * or nothing was bought after. Flows are sorted by date and already cut at the as-of month.
+ */
+export function lastExit(flows, series, cls, asOf) {
+  const list = (series.get(cls) || []).filter((e) => e.month <= asOf);
+  const exits = new Set(list.filter((e) => e.value === 0 && flows.some((f) => f.date <= monthEnd(e.month))).map((e) => e.month));
+  let net = 0;
+  flows.forEach((f) => {
+    net += f.amount;
+    const m = ymOf(f.date), typed = list.find((e) => e.month === m);
+    if (f.amount < 0 && net <= 0.005 && !(typed && typed.value > 0)) exits.add(m);
+  });
+  const later = [...exits].filter((m) => flows.some((f) => f.date > monthEnd(m))).sort();
+  return later.length ? later[later.length - 1] : null;
+}
+
+/** Everything the screen shows. opts: { fyStart: 'yyyy-MM', asOf?: 'yyyy-MM', types? (investTypes) } */
 export function computeKpis(txns, values, opts) {
   const fyStart = opts.fyStart;
+  const types = opts.types || DEFAULT_TYPES;
   const series = valueSeries(values);
-  const asOf = opts.asOf || asOfMonthOf(values);
+  const asOf = opts.asOf || asOfMonthOf(values, types);
   if (!asOf) return null;
   const asOfDate = monthEnd(asOf);
-  const flows = investmentFlows(txns, asOfDate);
-  const classes = KPI_CLASSES.map((cls) => oneClass({ cls, flows: flows[cls], series, asOf, asOfDate, fyStart })).filter((c) => c.hasAnything);
+  const flows = investmentFlows(txns, asOfDate, types);
+  // Two views of each type: its whole history, which the portfolio totals use (they must not change when a type is emptied and
+  // bought again), and the holding it is in now, which its own tile shows, with the earlier holding as a note.
+  const full = types.classes.map((cls) => oneClass({ cls, flows: flows[cls], series, asOf, asOfDate, fyStart })).filter((c) => c.hasAnything);
+  const classes = full.map((c) => {
+    const exit = lastExit(flows[c.cls], series, c.cls, asOf);
+    if (!exit) return { ...c };
+    const before = flows[c.cls].filter((f) => f.date <= monthEnd(exit)), after = flows[c.cls].filter((f) => f.date > monthEnd(exit));
+    const own = new Map(series);
+    own.set(c.cls, (series.get(c.cls) || []).filter((e) => e.month > exit));
+    const now = oneClass({ cls: c.cls, flows: after, series: own, asOf, asOfDate, fyStart });
+    // it ends at its last entry, like a sold type's line, not at the month its 0 was typed
+    now.earlier = { since: ymOf(before[0].date), until: ymOf(before[before.length - 1].date), gain: -before.reduce((s, f) => s + f.amount, 0) };
+    return now;
+  });
 
-  const allFlows = KPI_CLASSES.flatMap((c) => flows[c]);
-  const invested = classes.reduce((s, c) => s + c.invested, 0);
-  const value = classes.reduce((s, c) => s + c.value, 0);
+  const allFlows = types.classes.flatMap((c) => flows[c]);
+  const invested = full.reduce((s, c) => s + c.invested, 0);
+  const value = full.reduce((s, c) => s + c.value, 0);
   const cfs = allFlows.map((f) => ({ date: f.date, amount: -f.amount }));
   if (value > 0) cfs.push({ date: asOfDate, amount: value });
   const openMonth = shiftMonth(fyStart, -1);
-  const openTotal = classes.reduce((s, c) => s + c.fy.open, 0);
+  const openTotal = full.reduce((s, c) => s + c.fy.open, 0);
   const fyFlows = allFlows.filter((f) => f.date >= monthStart(fyStart));
   const fy = modifiedDietz({ openValue: openTotal, flows: fyFlows, endValue: value, start: monthEnd(openMonth), end: asOfDate });
   const total = { invested, value, gain: value - invested, gainPct: invested > 0 ? (value - invested) / invested : null, xirr: xirr(cfs),
     fy: { open: openTotal, added: fy.added, earned: fy.earned, pct: fy.pct } };
   classes.forEach((c) => { c.share = value > 0 ? c.value / value : null; });
-  const missing = KPI_CLASSES.filter((c) => !valueAtOrBefore(series, c, asOf) && flows[c].length && flows[c].reduce((s, f) => s + f.amount, 0) > 0);
-  return { asOf, fyStart, classes, total, byFy: fyHistory(allFlows, series, asOf, asOfDate, fyStart), notValued: missing };
+  const missing = classes.filter((c) => c.valueMonth === null && c.invested > 0).map((c) => c.cls);
+  return { asOf, fyStart, classes, total, byFy: fyHistory(allFlows, series, asOf, asOfDate, fyStart, types.classes), notValued: missing };
 }
 
 /** Earnings for every financial year whose opening values cover every class that held money (otherwise the year would be nonsense). */
-export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart) {
+export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart, classes = KPI_CLASSES) {
   if (!allFlows.length) return [];
   const sorted = allFlows.slice().sort((a, b) => a.date - b.date);
   const firstYear = sorted[0].date.getUTCFullYear();
@@ -196,13 +250,13 @@ export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart) {
     if (!current && endMonth > asOf) continue;
     const label = `FY${String(y).slice(2)}-${String(y + 1).slice(2)}`;
     const flowsOf = (cls) => allFlows.filter((f) => f.cls === cls);
-    const open = totalValueAt(series, openMonth);
-    const close = totalValueAt(series, endMonth);
+    const open = totalValueAt(series, openMonth, classes);
+    const close = totalValueAt(series, endMonth, classes);
     // every class (stocks as one group) that held money at the opening needs an opening value
     const heldAtOpen = (cls) => flowsOf(cls).filter((f) => f.date <= monthEnd(openMonth)).reduce((s, f) => s + f.amount, 0) > 0;
     const stocksHeld = heldAtOpen('IND Stocks') || heldAtOpen('US Stocks');
     const stocksValued = !!(valueAtOrBefore(series, 'IND Stocks', openMonth) || valueAtOrBefore(series, 'US Stocks', openMonth) || valueAtOrBefore(series, LEGACY_STOCKS, openMonth));
-    const gaps = ['Mutual Funds', 'RD', 'NPS'].filter((c) => heldAtOpen(c) && !valueAtOrBefore(series, c, openMonth));
+    const gaps = classes.filter((c) => !['IND Stocks', 'US Stocks', 'Crypto'].includes(c) && heldAtOpen(c) && !valueAtOrBefore(series, c, openMonth));
     if (stocksHeld && !stocksValued) gaps.push('Stocks');
     if (open === null || close === null || gaps.length) {
       out.push({ fy: label, ok: false, reason: open === null || close === null ? 'no values typed' : `no opening value for ${gaps.join(', ')}` });
@@ -218,14 +272,15 @@ export function fyHistory(allFlows, series, asOf, asOfDate, currentFyStart) {
 /**
  * Budget against money put in, per class and in total, from the start of the financial year to `toMonth` (the current month,
  * so this month's budget counts at once: the owner aims to invest 100% of it). Months follow budget_month, as on the Budget tab.
- * Crypto is left out (sold). null when no investment budget is set. budgets: [{budget_month, category, amount}]
+ * Every investment type counts, Crypto included now that it can be bought again (open item 25). null when no investment budget is set.
+ * budgets: [{budget_month, category, amount}]
  */
-export function budgetVsInvested(txns, budgets, fyStart, toMonth) {
+export function budgetVsInvested(txns, budgets, fyStart, toMonth, types = DEFAULT_TYPES) {
   const yearEnd = shiftMonth(fyStart, 11);
   const to = toMonth < yearEnd ? toMonth : yearEnd;
   const inRange = (m) => m >= fyStart && m <= to;
   const by = {};
-  const slot = (cat) => (CATEGORY_CLASS[cat] && cat !== 'Crypto' ? (by[CATEGORY_CLASS[cat]] = by[CATEGORY_CLASS[cat]] || { budgeted: 0, invested: 0 }) : null);
+  const slot = (cat) => { const cls = types.classOf[cat]; return cls ? (by[cls] = by[cls] || { budgeted: 0, invested: 0 }) : null; };
   budgets.forEach((b) => { const s = inRange(b.budget_month) && slot(b.category); if (s) s.budgeted += Number(b.amount) || 0; });
   txns.forEach((t) => {
     const s = !t.deleted && t.amount > 0 && inRange(t.budget_month) && slot(t.category);

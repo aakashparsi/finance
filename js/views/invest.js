@@ -6,9 +6,11 @@ import { S, app } from '../state.js';
 import { loading, opt, field, openSheet, busy, attempt, toast } from '../ui.js';
 import { sameData } from '../store.js';
 
+// The investment types follow the Investment group in Settings > Categories (kpi.investTypes), so a type added there shows up here.
+const typesOf = (boot) => kpi.investTypes(boot && boot.categories, boot && boot.investment_values);
 // Only investment-category rows: the screen ignores every other entry, and a long history of spending must not slow it or hit the row cap.
-const ALL = { categories: kpi.INVEST_CATEGORIES, limit: 5000 };
-const asOfParams = (boot) => { const m = kpi.asOfMonthOf(boot.investment_values); return m ? { budget_month: m } : null; };
+const allParams = (boot) => ({ categories: typesOf(boot).categories, limit: 5000 });
+const asOfParams = (boot) => { const m = kpi.asOfMonthOf(boot.investment_values, typesOf(boot)); return m ? { budget_month: m } : null; };
 
 /**
  * Loads what the screen needs with as few requests in a row as possible: the lists and every entry go out together, and the
@@ -20,9 +22,13 @@ async function loadInvest() {
   const known = store.peek('bootstrap');
   const guess = known ? asOfParams(known.value) : null;
   const guessP = guess ? store.fetch('getSummary', guess).catch(() => null) : null;
-  const allP = store.fetch('listTransactions', ALL);
+  const asked = allParams(known && known.value);
+  let allP = store.fetch('listTransactions', asked);
   allP.catch(() => {});                                                  // its failure is reported below; do not leave it unhandled meanwhile
   const boot = await store.fetch('bootstrap');
+  const need = allParams(boot);
+  // a type added or switched on since the copy in memory: ask again for the categories as they are now
+  if (need.categories.join('|') !== asked.categories.join('|')) { allP = store.fetch('listTransactions', need); allP.catch(() => {}); }
   const want = asOfParams(boot);
   let summary = null;
   if (want) summary = guess && guess.budget_month === want.budget_month ? await guessP : await store.fetch('getSummary', want).catch(() => null);
@@ -38,7 +44,7 @@ export async function viewInvest(el, alive) {
 
   // Shown at once from memory when this screen was loaded before; the fresh copy replaces it only if something changed.
   let shown = null;
-  const cb = store.peek('bootstrap'), ca = store.peek('listTransactions', ALL);
+  const cb = store.peek('bootstrap'), ca = cb ? store.peek('listTransactions', allParams(cb.value)) : null;
   if (cb && ca) {
     const sp = asOfParams(cb.value);
     const cs = sp ? store.peek('getSummary', sp) : null;
@@ -62,10 +68,11 @@ export async function viewInvest(el, alive) {
     const last = all.transactions.reduce((m, t) => (t.budget_month > m ? t.budget_month : m), calc.currentMonth());
     const months = [];
     for (let m = start; m <= last && months.length < 24; m = calc.shiftMonth(m, 1)) months.push(m);
-    const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months);
+    const types = typesOf(boot);
+    const rows = calc.investmentRows(all.transactions, boot.investment_values, boot.settings, months, types);
     const latest = [...rows].reverse().find((r) => r.hasValues) || rows[rows.length - 1];
-    const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start });
-    const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, calc.currentMonth()) : null;
+    const k = kpi.computeKpis(all.transactions, boot.investment_values, { fyStart: start, types });
+    const budget = k ? kpi.budgetVsInvested(all.transactions, boot.budgets, start, calc.currentMonth(), types) : null;
     let advance = [];
     // the advance is read for the same month as the values (the KPI as-of month), so RD and the advance are never from different dates
     try { if (k && summary) advance = kpi.advanceBalances(summary.accounts); } catch (e) { /* optional */ }
@@ -79,7 +86,7 @@ export async function viewInvest(el, alive) {
         : h('span', { class: `chip ${latest.gain >= 0 ? 'chip-good' : 'chip-recheck'}` }, `${latest.gain >= 0 ? '+' : ''}${calc.pct(latest.gain)} on ${calc.inr(latest.cumulativeInvested)} invested`),
       h('p', { class: 'muted small' }, 'Invested comes from your entries. Values are what you type at month end.')));
     if (k) out.push(...performanceCards(k, budget, advance, calc.monthLabel(k.asOf)));
-    out.push(h('button', { class: 'btn primary', type: 'button', onclick: () => openValues(boot, rows) }, 'Update month-end values'));
+    out.push(h('button', { class: 'btn primary', type: 'button', onclick: () => openValues(boot, rows, types) }, 'Update month-end values'));
   
     [...rows].reverse().forEach((r) => {
       out.push(h('section', { class: 'card inv-month' },
@@ -88,14 +95,14 @@ export async function viewInvest(el, alive) {
         h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Put in this month'), h('span', { class: 'num' }, calc.inr(r.investedTotal))),
         h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total invested'), h('span', { class: 'num' }, calc.inr(r.cumulativeInvested))),
         h('div', { class: 'kv small' }, h('span', { class: 'muted' }, 'Total value'), h('span', { class: 'num' }, r.valueTotal === null ? '–' : calc.inr(r.valueTotal))),
-        h('div', { class: 'inv-classes' }, calc.INVEST_CLASSES.map((c) =>
+        h('div', { class: 'inv-classes' }, r.classes.map((c) =>
           h('div', null, c, h('b', null, calc.inr(r.invested[c])), h('span', { class: 'muted' }, r.values[c] === null ? 'no value' : `${r.carried[c] ? 'carried ' : ''}${calc.inr(r.values[c])}`))))));
     });
     holder.replaceChildren(...out);
   }
 }
 
-function openValues(boot, rows) {
+function openValues(boot, rows, types) {
   openSheet('Month-end values', (body, close) => {
     const typedFor = (m) => Object.fromEntries(boot.investment_values.filter((v) => v.budget_month === m).map((v) => [v['class'], v]));
     let month = S.month;
@@ -106,7 +113,8 @@ function openValues(boot, rows) {
     function fill() {
       const typed = typedFor(month);
       const row = rows.find((r) => r.month === month);
-      grid.replaceChildren(...calc.INVEST_CLASSES.map((c) => {
+      // every type: one you start holding needs a box before its first value exists
+      grid.replaceChildren(...[...new Set(calc.INVEST_CLASSES.concat(types.classes))].map((c) => {
         const inp = h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: typed[c] ? (typed[c].components || String(typed[c].current_value)) : '',
           placeholder: row && row.values[c] !== null ? String(row.values[c]) : '0' });
         inputs[c] = inp;
@@ -149,6 +157,7 @@ function budgetBar(b, span) {
 const rs = (n) => calc.inr(n === null ? null : Math.round(n));                       // whole rupees: paise are noise here
 const signed = (n) => calc.inr(n === null ? null : Math.round(n), { sign: true });
 const signedPct = (x, d = 1) => (x === null ? '–' : `${x > 0 ? '+' : ''}${calc.pct(x, d).replace('-', '−')}`);
+const perYear = (x) => (x === null ? '–' : `${signedPct(x)} a year`);   // none for a holding under two months old
 const tone = (n) => (n === null || Math.abs(n) < 0.005 ? '' : n > 0 ? 'in' : 'out');
 const fyLabel = (fyStart) => `FY${fyStart.slice(2, 4)}-${String(Number(fyStart.slice(0, 4)) + 1).slice(2)}`;
 
@@ -167,15 +176,16 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
   const ml = calc.monthLabelShort;
   const firstMonth = k.classes.map((c) => c.since).filter(Boolean).sort()[0];
   const span = firstMonth ? `${ml(firstMonth)} – ${ml(k.asOf)}` : null;
-  // The portfolio gain also holds what sold classes made, so it is not 'unrealized' like the per-class figure.
-  const sold = k.classes.filter((c) => c.realised !== null).map((c) => c.cls);
+  // The portfolio gain also holds what sold types made, and what a type made before it was emptied and bought again, so it is not
+  // 'unrealized' like the per-type figure.
+  const sold = k.classes.filter((c) => c.realised !== null || c.earlier).map((c) => c.cls);
   const budgetSpan = budget ? `${ml(budget.from)} – ${ml(budget.to)}` : null;
 
   cards.push(h('section', { class: 'card' }, h('h2', null, 'Performance'),
     line('Total invested', rs(t.invested), '', span),
     line('Current value', rs(t.value), '', `as of ${ml(k.asOf)}`),
     line('Total gain', `${signed(t.gain)} (${signedPct(t.gainPct)})`, tone(t.gain), `as of ${ml(k.asOf)}${sold.length ? `, incl. sold ${sold.join(', ')}` : ''}`),
-    line('Gain XIRR', `${signedPct(t.xirr)} a year`, tone(t.xirr), span),
+    line('Gain XIRR', perYear(t.xirr), tone(t.xirr), span),
     line('Gain this year', `${signed(t.fy.earned)} (${signedPct(t.fy.pct)})`, tone(t.fy.earned), `${fyLabel(k.fyStart)} · ${ml(k.fyStart)} – ${ml(k.asOf)}`),
     budget ? budgetBar(budget.total, budgetSpan) : null,
     h('p', { class: 'muted small' }, `As of ${asOfLabel}, the latest month you typed values for. Money put in after that is counted once you type the next values.`),
@@ -188,24 +198,33 @@ function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 
   };
   const stat = (label, value, cls = '', period = null) => h('div', { class: 'stat' }, h('span', { class: 'stat-l' }, label), h('span', { class: `stat-v ${cls}` }, value),
     period ? h('span', { class: 'stat-p' }, period) : null);
+  const earlierNote = (c) => (c.earlier ? h('div', { class: 'kpi-sub' },
+    `Earlier holding ${ml(c.earlier.since)} – ${ml(c.earlier.until)}: gain ${signed(c.earlier.gain)} (in the portfolio total, not in this tile)`) : null);
+  // A type sold in full is one line: what it made and when. Its money went into the other types, so it needs no tile of its own.
+  const soldRow = (c) => h('div', { class: 'kpi-row sold-row' },
+    h('div', { class: 'inv-top' }, h('span', null, `${c.cls} · sold`), h('span', { class: `num ${tone(c.realised)}` }, `Gain made ${signed(c.realised)}`)),
+    c.since ? h('div', { class: 'kpi-sub' }, `${ml(c.since)} – ${ml(c.until)}${c.xirr === null ? '' : ` · ${signedPct(c.xirr)} a year`}`) : null);
+  // A holding started this year had nothing at its start, so its year runs from its first month; counted from April, the money put in
+  // late weighs little and the percentage balloons (+600 on 5,000 put in in November read as +163%).
+  const thisYear = (c) => (c.since && c.since > k.fyStart
+    ? stat('Gain this year', `${signed(c.fy.earned)} (${signedPct(c.gainPct)})`, tone(c.fy.earned), `${ml(c.since)} – ${ml(k.asOf)}`)
+    : stat('Gain this year', `${signed(c.fy.earned)} (${signedPct(c.fy.pct)})`, tone(c.fy.earned), `${ml(k.fyStart)} – ${ml(k.asOf)}`));
   const classRow = (c) => {
-    const closed = c.realised !== null;
-    const span = c.since ? `${ml(c.since)} – ${ml(closed ? c.until : k.asOf)}` : null;     // a sold class ends at its last entry, an open one at the month the values go up to
-    const stats = closed
-      ? [stat('Gain made', signed(c.realised), tone(c.realised), span), c.xirr === null ? null : stat('Gain XIRR', `${signedPct(c.xirr)} a year`, tone(c.xirr), span)]
-      : [stat('Total invested', rs(c.invested), '', span), stat('Total unrealized gain', `${signed(c.gain)} (${signedPct(c.gainPct)})`, tone(c.gain), `as of ${ml(k.asOf)}`),
-        stat('Gain XIRR', `${signedPct(c.xirr)} a year`, tone(c.xirr), span), stat('Gain this year', `${signed(c.fy.earned)} (${signedPct(c.fy.pct)})`, tone(c.fy.earned), `${ml(k.fyStart)} – ${ml(k.asOf)}`)];
-    const lead = closed ? 'Sold' : (c.share === null ? null : `${Math.round(c.share * 100)}% of portfolio`);
+    if (c.realised !== null) return soldRow(c);
+    const span = c.since ? `${ml(c.since)} – ${ml(k.asOf)}` : null;     // a holding runs to the month the values go up to
+    const stats = [stat('Total invested', rs(c.invested), '', span), stat('Total unrealized gain', `${signed(c.gain)} (${signedPct(c.gainPct)})`, tone(c.gain), `as of ${ml(k.asOf)}`),
+      stat('Gain XIRR', perYear(c.xirr), tone(c.xirr), span), thisYear(c)];
     return h('div', { class: 'kpi-row' },
-      h('div', { class: 'inv-top' }, h('span', null, c.cls), h('span', { class: 'num' }, closed ? '–' : rs(c.value))),
-      lead ? h('div', { class: 'kpi-sub' }, lead) : null,
-      h('div', { class: 'stats' }, ...stats.filter(Boolean)),
+      h('div', { class: 'inv-top' }, h('span', null, c.cls), h('span', { class: 'num' }, rs(c.value))),
+      c.share === null ? null : h('div', { class: 'kpi-sub' }, c.share < 0.005 ? 'Under 1% of portfolio' : `${Math.round(c.share * 100)}% of portfolio`),
+      h('div', { class: 'stats' }, ...stats),
       c.carried && c.value > 0 ? h('div', { class: 'kpi-sub' }, `Value is from ${calc.monthLabel(c.valueMonth)} (not typed since)`) : null,
+      earlierNote(c),
       rdNote(c),
-      closed || !budget ? null : budgetBar(budget.classes[c.cls], budgetSpan));
+      budget ? budgetBar(budget.classes[c.cls], budgetSpan) : null);
   };
   cards.push(h('section', { class: 'card' }, h('h2', null, 'By investment'),
-    ...[...k.classes].sort((a, b) => b.value - a.value).map(classRow)));
+    ...[...k.classes].sort((a, b) => (a.realised !== null) - (b.realised !== null) || b.value - a.value).map(classRow)));
 
   const years = k.byFy.filter((f) => f.ok);
   if (years.length) {

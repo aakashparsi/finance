@@ -169,36 +169,52 @@ export const CLASS_OF_CATEGORY = { 'Stocks': 'IND Stocks', 'US Stocks': 'US Stoc
 /**
  * One row per month: money put in (derived from your entries), month-end values you typed, running totals.
  * A class with no value typed for a month carries the previous month's value, marked in `carried`.
+ * `types` (kpi.investTypes) adds the other Investment types, such as Crypto or one added later: they are listed in a month
+ * (`row.classes`) only while they hold money or have entries that month, so a type sold years ago does not clutter every card.
  */
-export function investmentRows(txns, values, settings, months) {
+export function investmentRows(txns, values, settings, months, types = { classes: INVEST_CLASSES, classOf: CLASS_OF_CATEGORY }) {
+  const extra = types.classes.filter((c) => !INVEST_CLASSES.includes(c));
+  const all = INVEST_CLASSES.concat(extra);
   const priorInvested = INVEST_CLASSES.reduce((s, c) => s + (parseFloat(settings['prior_invested.' + c]) || 0), 0);
   const typed = new Map(values.map((v) => [v.budget_month + '|' + v['class'], v.current_value]));
-  const lastValue = {};
+  const lastValue = {}, lastTyped = {};
   INVEST_CLASSES.forEach((c) => { const p = parseFloat(settings['prior_value.' + c]); lastValue[c] = Number.isFinite(p) ? p : null; });
+  // the other types have no prior_value setting: they start from the last value typed before the first month
+  extra.forEach((c) => {
+    const before = values.filter((v) => v['class'] === c && v.budget_month < months[0]).sort((a, b) => (a.budget_month < b.budget_month ? -1 : 1)).pop();
+    lastValue[c] = before ? before.current_value : null;
+    lastTyped[c] = before ? before.budget_month : null;
+  });
   const invested = new Map();
   txns.forEach((t) => {
     if (t.deleted) return;
-    const cls = CLASS_OF_CATEGORY[t.category];
-    if (!cls) return;
+    const cls = types.classOf[t.category];
+    if (!cls || !all.includes(cls)) return;
     const k = t.budget_month + '|' + cls;
     invested.set(k, (invested.get(k) || 0) + (t.direction === 'Credit' ? -t.amount : t.amount));
   });
+  const boughtSince = {};                                                    // other types: money put in since their last typed value
   let cumulative = priorInvested;
   return months.map((month) => {
-    const inv = {}, val = {}, carried = {};
+    const inv = {}, val = {}, carried = {}, classes = [];
     let investedTotal = 0, allKnown = true, valueTotal = 0, anyTyped = false;
-    INVEST_CLASSES.forEach((c) => {
+    all.forEach((c) => {
+      const isExtra = extra.includes(c);
       inv[c] = Math.round((invested.get(month + '|' + c) || 0) * 100) / 100;
       investedTotal += inv[c];
       const k = month + '|' + c;
-      if (typed.has(k)) { lastValue[c] = typed.get(k); carried[c] = false; anyTyped = true; } else { carried[c] = true; }
+      if (typed.has(k)) { lastValue[c] = typed.get(k); carried[c] = false; anyTyped = true; boughtSince[c] = false; } else { carried[c] = true; if (inv[c] > 0) boughtSince[c] = true; }
       val[c] = lastValue[c];
+      // a type bought again after it was sold: its old 0 says nothing about what the new money is worth
+      if (isExtra && carried[c] && boughtSince[c] && !(val[c] > 0)) val[c] = null;
+      if (isExtra && !inv[c] && !(val[c] > 0) && !(val[c] === null && boughtSince[c])) return;    // not held and nothing happened: left out
+      classes.push(c);
       if (val[c] === null) allKnown = false; else valueTotal += val[c];
     });
     cumulative += investedTotal;
     const hasValues = anyTyped && allKnown;
     return {
-      month, invested: inv, investedTotal: Math.round(investedTotal * 100) / 100, cumulativeInvested: Math.round(cumulative * 100) / 100,
+      month, classes, invested: inv, investedTotal: Math.round(investedTotal * 100) / 100, cumulativeInvested: Math.round(cumulative * 100) / 100,
       values: val, carried, hasValues, valueTotal: hasValues ? Math.round(valueTotal * 100) / 100 : null,
       gain: hasValues && cumulative > 0 ? (valueTotal - cumulative) / cumulative : null
     };
