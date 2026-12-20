@@ -146,7 +146,7 @@ function performanceHero(k) {
 
 function performanceCards(k, budget, advance, asOfLabel) {   // asOfLabel: e.g. 'October 2026'
   const t = k.total, cards = [];
-  const line = (label, value, cls = '', hint) => h('div', { class: 'kv' }, h('span', null, label, hint ? h('span', { class: 'muted small' }, ` ${hint}`) : null), h('span', { class: `num ${cls}` }, value));
+  const line = (label, value, cls = '', hint) => h('div', { class: 'kv kv-perf' }, h('span', null, label, hint ? h('span', { class: 'kv-hint' }, hint) : null), h('span', { class: `num ${cls}` }, value));
 
   cards.push(h('section', { class: 'card' }, h('h2', null, 'Performance'),
     line('Invested', rs(t.invested)),

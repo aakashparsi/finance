@@ -156,6 +156,11 @@ button, input, select { font: inherit; color: inherit; }
 .acct .cur { text-align: right; font-weight: 700; }
 .acct .words { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
 .kv { display: flex; justify-content: space-between; padding: 6px 0; }
+/* Performance rows: the hint sits under its label (not inline, where it wrapped and left the value pinned to the top), and the value lines up with the first line */
+.kv-perf { align-items: baseline; gap: 12px; }
+.kv-perf > span:first-child { min-width: 0; }
+.kv-perf .kv-hint { display: block; font-size: 12.5px; color: var(--muted); }
+.kv-perf .num { white-space: nowrap; }
 
 /* entries */
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
