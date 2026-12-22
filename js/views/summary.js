@@ -70,7 +70,7 @@ function tiles(s) {
   return h('div', { class: 'tiles' },
     h('section', { class: 'card tile' }, h('div', { class: 'label' }, 'Extra amount'), h('div', { class: 'val num' }, calc.inr(s.extra.amount)),
       h('span', { class: `chip chip-${status[0]}` }, status[1]),
-      h('p', { class: 'sub' }, 'Money in your accounts minus the budget not spent yet.')),
+      h('p', { class: 'sub' }, model.extraLine(s))),
     h('section', { class: 'card tile' }, h('div', { class: 'label' }, 'Net worth'), h('div', { class: 'val num' }, whole(nw.total)),
       h('p', { class: 'sub' }, nw.investments === null
         ? `Accounts ${whole(nw.accounts)}. No investment values typed yet.`

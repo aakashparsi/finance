@@ -89,3 +89,8 @@ export function lastExpenseLine(s, now = new Date()) {
   if (!d) return 'Last expense: not updated this month';
   return `Last expense: ${dateLabel(d)}${Number(d.slice(0, 4)) === now.getFullYear() ? '' : ' ' + d.slice(0, 4)}`;
 }
+
+/** What the Extra amount tile says under its figure. Over budget, the server sets nothing aside (see Summary.gs). */
+export const extraLine = (s) => (s.totals.balance < 0
+  ? 'All the money in your accounts. You are over budget, so nothing is set aside.'
+  : 'Money in your accounts minus the budget not spent yet.');
