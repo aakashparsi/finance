@@ -47,8 +47,8 @@ One month at a time, picked from a list grouped by financial year (arrows step a
 - **Pace check**: compares *everyday* spending (the categories you tick, such as food, fuel and shopping) with how much of
   the month has gone, and says **On track**, **Ahead of pace** or **Over budget**. Bills paid on a fixed date and
   investments are left out, so paying rent on the 3rd does not look like overspending.
-- **Extra amount**: money in your accounts minus the budget not spent yet. Once the month is over budget, nothing is set
-  aside and it is simply the money in your accounts.
+- **Extra amount**: money in your accounts minus the budget not spent yet. Once the month ends, or goes over
+  budget, nothing is set aside: what is left of the budget is extra, and an overspend comes out of it.
 - **Net worth**: account balances plus the latest investment values.
 - **Where the money went**: Needs, Wants and Investment, then the biggest spending categories.
 - **Budget by category** and **Accounts** (balances), folded until opened.
@@ -179,7 +179,7 @@ All of this is calculated in the app from data it already has, with no extra req
 | Dec 2026 | Investment KPIs: XIRR, gain this year, earnings by financial year. |
 | 20 Dec 2026 | Pace check on everyday spending; clearer Performance labels; Settings folded into sections with Everyday merged into Categories; budget vs invested bars. |
 | 21 Dec 2026 | Every investment type follows the Investment group; sold and bought-again holdings; portfolio chart (6 months, 1 year, all). |
-| 23 Dec 2026 | Extra amount no longer adds the overspend back once a month is over budget. |
+| 23 Dec 2026 | Extra amount: a finished month's leftover budget counts as extra, and an overspend comes out of it. |
 
 ## In the pipeline
 
@@ -198,7 +198,7 @@ Ideas recorded for later. None is being built now.
 This repository is the published copy of the app (what GitHub Pages serves). The source, tests and documentation live
 in a separate private project; this README and its screenshots are generated there and published with each release.
 
-- Tests: 146 logic tests, 168 server tests and 59 browser checks at phone size (headless Chrome against the real server
+- Tests: 146 logic tests, 169 server tests and 59 browser checks at phone size (headless Chrome against the real server
   code running locally on test data). They run before every release.
 - Screenshots: taken by a script from the app running locally on a generated, made-up data set.
 
