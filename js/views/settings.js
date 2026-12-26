@@ -107,8 +107,8 @@ export async function viewSettings(el, alive) {
     } }, 'Sign out on all devices')));
   if (app.auth.dev) account.append(h('p', { class: 'muted small' }, 'Local test mode: data lives in memory and resets when the dev server restarts.'));
 
-  const backupMeta = h('span', null);
-  const backupBody = h('div');
+  const backupMeta = h('span', null, 'Checking…');
+  const backupBody = h('div', null, h('p', { class: 'muted small' }, 'Checking the last backup…'));
   const backup = settingsFold('backups', 'Backups', backupMeta, backupBody);
   const showBackup = (st) => {
     const hl = calc.backupHealth(st);
@@ -122,13 +122,14 @@ export async function viewSettings(el, alive) {
         if (next !== undefined) { showBackup(next); toast(next.ok ? 'Backup saved' : 'Backup finished with a problem', { error: !next.ok }); }
       } }, 'Back up now'));
   };
+  // The status takes a few seconds, so the card holds its place from the start and nothing moves when the answer arrives.
   // The card is optional: an older server without backups just leaves it out.
-  app.api.call('getBackupStatus').then((st) => { if (alive()) { showBackup(st); holder.insertBefore(backup, accounts); } }).catch(() => {});
+  app.api.call('getBackupStatus').then((st) => { if (alive()) showBackup(st); }).catch(() => backup.remove());
 
   // Appearance and This device stay open; everything else is folded (open item 20, owner's choice).
   const openYears = years.yearsOf(boot).filter((y) => y.status === 'open').map((y) => y.fy);
   holder.replaceChildren(appearance(), accounts, cats, toFold(yearsCard(boot), 'years', openYears.length ? `${openYears.join(', ')} open` : ''),
-    toFold(speedCard(), 'speed', ''), account);
+    toFold(speedCard(), 'speed', ''), backup, account);
 }
 
 /** A card that folds away, closed until opened; whether it is open is remembered while the app stays open. */

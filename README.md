@@ -120,11 +120,11 @@ if it is bought again later, its tile shows only the new holding, with one line 
 <img src="screenshots/settings.jpg" width="260" align="right" alt="Settings screen">
 
 - **Appearance**: Light, Dark or System (follows the phone).
-- **Backups**: status of the last backup, and *Back up now*.
 - **Accounts** and **Categories**: add, switch off (switched-off items move to an *Inactive* fold and leave the pickers),
   and tick the *Everyday* categories used by the pace check.
 - **Financial years**: start the next year (the old one closes and becomes read-only) or reopen a closed one.
 - **Speed check**: times the main requests and shows where the time goes.
+- **Backups**: status of the last backup, and *Back up now*.
 - **This device**: sign out here, or on all devices.
 
 <br clear="right">
@@ -198,8 +198,8 @@ Ideas recorded for later. None is being built now.
 This repository is the published copy of the app (what GitHub Pages serves). The source, tests and documentation live
 in a separate private project; this README and its screenshots are generated there and published with each release.
 
-- Tests: 146 logic tests, 169 server tests and 59 browser checks at phone size (headless Chrome against the real server
+- Tests: 146 logic tests, 169 server tests and 60 browser checks at phone size (headless Chrome against the real server
   code running locally on test data). They run before every release.
 - Screenshots: taken by a script from the app running locally on a generated, made-up data set.
 
-*Last updated: 23 December 2026.*
+*Last updated: 26 December 2026.*
